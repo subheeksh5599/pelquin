@@ -12,35 +12,82 @@
 
 [![Watch the demo: the live shop goes on above, the copy stands at line 18 below](docs/video.png)](https://youtu.be/PgUL3hZKO50)
 
-**[▶ Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50)** · [The story](#mira-cant-check-out) · [How it works](#how-it-works) · [Proof](#what-has-been-proved) · [Install](#install)
+Pelquin is a debugger for live systems. When a request reaches the line you chose, **virtax copies the whole running system**: the app, its database and the open connections between them. Your users go on. You get the copy, standing at that line, with a real debugger attached. Step, step back, or try three fixes at once on the real data. The live server is never the one that stops for you.
+
+### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50)
+
+**[ See it in one command ↓ ](#-see-it-in-one-command)** · **[ Run it locally ↓ ](#run-it-locally)** · **[ Install ↓ ](#install)** · **[ Architecture ↓ ](#architecture)** · **[ Proof ↓ ](#whats-real-the-status-table)**
 
 </div>
 
-Pelquin is a debugger for live systems. When a request reaches the line you chose, it copies the whole running system: the app, its database and the open connections between them. Your users go on. You get the copy, standing at that line, with a real debugger attached.
+## The 20-second pitch
 
-## Contents
+On your own computer you find a bug by stopping the program at a line and looking around. On a live server that would make every customer wait. So you read logs, add another log line, deploy, and hope the bug comes back.
 
-- [Mira can't check out](#mira-cant-check-out)
-- [What you can do in the copy](#what-you-can-do-in-the-copy)
-- [How it works](#how-it-works)
-- [Why it needs virtax](#why-it-needs-virtax)
-- [What has been proved](#what-has-been-proved)
+**Pelquin gives you the breakpoint back.** You set it in the live server, without a restart. The request that reaches it is held only while virtax captures the machine, and then it goes on to its normal answer. What stops for you is a copy, with the same memory, the same data and the same half-finished request.
+
+```
+You set a breakpoint in the live server
+      |
+      v
+A request reaches the line ---> virtax captures memory, disks and programs
+      |
+      +--> LIVE   the request goes on, the customer gets the normal answer
+      |
+      +--> COPY   stands at the same line, sealed off from the outside
+                    |
+                    +--> step, step back, change a value
+                    +--> try three fixes, each in a copy of its own
+                    +--> finish the order; the live database never hears of it
+```
+
+The copy is the product: **break → capture → copy → debug → throw away.**
+
+---
+
+## Table of contents
+
+- [See it in one command](#-see-it-in-one-command)
+- [The problem Pelquin solves](#the-problem-pelquin-solves)
+- [Why virtax?](#why-virtax)
+- [How Pelquin works](#how-pelquin-works)
+  - [1 · The breakpoint goes into the running program](#1--the-breakpoint-goes-into-the-running-program)
+  - [2 · A request reaches the line, and virtax captures the machine](#2--a-request-reaches-the-line-and-virtax-captures-the-machine)
+  - [3 · The live one goes on, the copy stays](#3--the-live-one-goes-on-the-copy-stays)
+  - [4 · You debug the copy](#4--you-debug-the-copy)
+  - [5 · Every step can be taken back](#5--every-step-can-be-taken-back)
+  - [6 · Several fixes at once](#6--several-fixes-at-once)
+- [Two machines at one moment](#two-machines-at-one-moment)
+- [Architecture](#architecture)
+  - [Component by component](#component-by-component)
 - [Install](#install)
-- [Use it](#use-it)
-- [Try it without virtax](#try-it-without-virtax)
-- [Before you use it on a real server](#before-you-use-it-on-a-real-server)
-- [Run the tests on virtax](#run-the-tests-on-virtax)
+  - [Commands](#commands)
+  - [In the copy](#in-the-copy)
+  - [Stop on an error instead of a line](#stop-on-an-error-instead-of-a-line)
+- [VS Code](#vs-code)
+- [Run it locally](#run-it-locally)
+- [Safety, enforced at the breakpoint](#safety-enforced-at-the-breakpoint)
+  - [Before you use it on a real server](#before-you-use-it-on-a-real-server)
+- [Engineering decisions & the hard problems](#engineering-decisions--the-hard-problems)
+- [What's real, the status table](#whats-real-the-status-table)
+- [Tests](#tests)
+  - [On virtax](#on-virtax)
+- [Project layout](#project-layout)
+- [Tech stack](#tech-stack)
 - [What comes next](#what-comes-next)
-- [Other tools and earlier research](#other-tools-and-earlier-research)
 - [License](#license)
 
-## Mira can't check out
+---
 
-A shop is live, and people are buying. For one customer, Mira, checkout fails.
+## ▶ See it in one command
 
-On your own computer you would stop the program at the line, look at every value and go on step by step. But the bug is not on your computer. It sits somewhere in the live data, and stopping the live shop would make every customer wait. So you read logs, add another log line, deploy, and hope she tries again.
+A small shop runs on virtax. Checkout fails for one customer, Mira. This sets a breakpoint that only she can trip:
 
-**With Pelquin, you put the breakpoint in the live shop.** Only Mira can trip it, and nothing is restarted. She presses Buy. The shop is captured at that instant, and she gets the same answer as always. What opens in front of you is a copy, still inside her order:
+```sh
+pelquin debug $SHOP /srv/shop/app.py:18 --if "customer == 'mira'"
+```
+
+Real output from a real session on virtax, shortened, and with the command's name of today:
 
 ```text
 $ pelquin debug $SHOP /srv/shop/app.py:18 --if "customer == 'mira'"
@@ -60,11 +107,9 @@ A request is there. Copying the machine; the live request goes on.
   4 copies, 4.6 s. The copy you are in has not changed.
 ```
 
-Her discount was stored as 15, and it should be 0.15. The database refuses the negative total.
+Her discount was stored as 15, and it should be 0.15. The database refuses the negative total. `try` ran each fix on her real data, in a copy of its own: one gives the right total, one fails again, one forgets her discount. You know which fix is right **before you have changed a line of code**, and the live shop kept selling the whole time.
 
-Now look at what `try` did. It ran three fixes at the same time, on her real data, each in a copy of its own. One gives the right total, one fails again, one forgets her discount. You know which fix is right before you have changed a line of code. And the live shop's database never heard of any of it.
-
-This is a real session on virtax with the small shop in this repository, shortened, and with the command's name of today. A longer one, with the shop and its database on two machines, was recorded as it ran. Play it in your own terminal:
+A longer session, with the shop and its database on two machines, was recorded as it ran. Play it in your own terminal:
 
 ```sh
 python3 demo/play.py demo/pelquin.cast
@@ -72,18 +117,36 @@ python3 demo/play.py demo/pelquin.cast
 
 [Where each picture in the video comes from](demo/narration.txt).
 
-## What you can do in the copy
+---
 
-| | |
-|---|---|
-| **Step, and step back** | Go back to any of the last 48 steps. The database goes back too, even over an `INSERT` and its commit |
-| **Try fixes** | Several changes at once, each in a copy of its own, and how the function ends with each |
-| **Stop on error** | The first time a new error is thrown, a copy waits at the line that failed |
-| **Fake a call** | A copy can't charge a card. `fake charge = 200` lets the program go on as if the payment service had answered |
-| **App and database together** | Two machines copied as they were at one moment, with the connection between them still open |
-| **Use your own editor** | VS Code with its normal step buttons, step back too, or a terminal |
+## The problem Pelquin solves
 
-## How it works
+A shop is live, and people are buying. For Mira, checkout fails. The code is fine on your computer, because the reason is not in the code. It sits in one row of the live data.
+
+**Why the usual ways are slow:**
+
+- **Logs** show what somebody thought of printing. The value you need is the one nobody printed.
+- **Another log line** means another deploy, and then waiting until she tries again.
+- **A test copy of the database** doesn't have her row, or not in the state it was in at that moment.
+- **A normal debugger** would stop the live process, and every customer with it.
+
+Pelquin stops at the moment itself. You are inside her order, with her values, her open database transaction and the whole call stack, and nobody is waiting for you.
+
+---
+
+## Why virtax?
+
+Pelquin is built on what virtax can do with a running machine, and would not work without it:
+
+- **A copy that can run on.** A virtax [point](https://docs.virtax.dev/concepts/points) holds the memory and disks of a running machine, so the copy goes on from the same instruction. An ordinary Linux [`fork`](https://man7.org/linux/man-pages/man2/fork.2.html) brings only one thread along, and no database.
+- **A live system that goes on.** The capture holds the machine for a moment, and the machine runs on ([measured](docs/measured.md)).
+- **A copy that can't do harm.** Copies are on a private virtax network, with the way out closed.
+- **Many saved steps.** Points share the memory that did not change, so every single step can be one.
+- **virtax as it is.** Pelquin uses its normal command line, `vx`. Nothing in virtax is changed.
+
+---
+
+## How Pelquin works
 
 ```mermaid
 sequenceDiagram
@@ -102,49 +165,81 @@ sequenceDiagram
     D->>C: step, step back, change a value
 ```
 
-1. **Set.** A small service inside the machine sets a breakpoint that fires once. It can have a condition, such as one customer's ID.
-2. **Capture.** When a request reaches the line, virtax captures the machine: memory, disks and every running program. The breakpoint is removed and the request goes on.
-3. **Copy.** A new machine starts from the capture. The debugger was copied too, and there it is still stopped at the line.
-4. **Seal.** The copy has no way out to the internet, so it can't email a customer or charge a card.
-5. **Debug.** Your editor connects to the copy. Each step is captured first, and "step back" starts the capture before it.
+### 1 · The breakpoint goes into the running program
 
-### Two machines at one moment
+Python 3.14 lets a debugger [enter a running program](https://docs.python.org/3/library/sys.html#sys.remote_exec). Pelquin uses that to set one breakpoint, in every process of the server, without a restart. It can have a condition, such as one customer's name, and it fires once.
 
-virtax captures each machine at an instant of its own. Two such captures do not fit together: one machine could remember an answer that the other has not given yet. So Pelquin pauses both, captures both, waits until both captures are really taken, and lets both go on. A packet that was on its way is in neither copy, which is what a lost packet is, and TCP sends it again. The test also captures them one after the other without a pause, and shows that those copies do not fit.
+### 2 · A request reaches the line, and virtax captures the machine
 
-virtax gives every copy a new address, and drops what is sent from any other. So the old addresses come back on a small tunnel between the copies, and the open connection goes on inside it. virtax itself is not changed. If the program that holds the machines dies, a separate one lets them go on.
+Only that request's thread waits at the line. Pelquin asks virtax for a point: memory, disks and every running program at one instant. A first capture was already taken when the breakpoint was set, so that this one has little left to write.
 
-The code explains the rest: [`together.py`](pelquin/together.py), [`rejoin.py`](pelquin/rejoin.py).
+### 3 · The live one goes on, the copy stays
 
-## Why it needs virtax
+After a capture, virtax's guest module writes in the kernel's log what this machine is now. The original reads that it was *resumed*, and lets the request go on. The copy reads that it was *carried*, and stays at the line. That is how one program, copied in the middle of a line, knows which of the two it is.
 
-| What Pelquin needs | What virtax gives |
+### 4 · You debug the copy
+
+The debugger was copied along with everything else, so it is already there. You see values, change them, and step over, into and out. You can fake a call, so that `fake charge = 200` stands in for a payment service that the copy can't reach.
+
+### 5 · Every step can be taken back
+
+Each step is captured first. A step back starts a new machine from the capture before it, so the program **and the database** are as they were, even over an `INSERT` and its commit. Up to 48 steps are kept.
+
+### 6 · Several fixes at once
+
+`try` starts a copy for each change, runs the function to its end in each, and tells you how it ended. The copy you are in stays as it is.
+
+---
+
+## Two machines at one moment
+
+Most apps have their database on another machine, and that is the hard part. virtax captures each machine at an instant of its own, and two such captures don't fit together: the shop could remember an answer that its database has not given yet.
+
+```
+pause shop, pause database       both stand still
+capture shop, capture database   neither can send, receive or work anything out in between
+resume shop, resume database     only once both captures were really taken
+```
+
+A packet that was on its way is in neither copy. That is what a lost packet is, and TCP sends it again.
+
+virtax gives every copy a new address, and drops what is sent from any other. So the old addresses come back on a small tunnel between the copies, and **the open database connection goes on inside it**. The test also captures the machines one after the other, without a pause, and shows that those copies do not fit.
+
+**Result: 120 of 120 copies were right, in six full runs of 20 rounds with customers buying. None of the 88,000 live requests failed.**
+
+---
+
+## Architecture
+
+```
+  your computer                      virtax cluster
+ ┌────────────────────────┐          ┌──────────────────────────────────────┐
+ │                        │          │ LIVE   shop <----------> database    │
+ │ terminal or VS Code    │          │        inside.py sets the breakpoint │
+ │          │             │          │                  │                   │
+ │ terminal.py, dap.py    │          │                  ▼                   │
+ │          │             │── vx ───▶│        a point: memory and disks     │
+ │ session.py             │          │                  │                   │
+ │          │             │◀─ values │                  ▼                   │
+ │ live.py, together.py   │          │ COPY   shop <- tunnel -> database    │
+ │                        │          │        stands at the line, rejoin.py │
+ │                        │          │        no way out to the internet    │
+ └────────────────────────┘          └──────────────────────────────────────┘
+```
+
+### Component by component
+
+| Component | What it does |
 |---|---|
-| A copy that can run on, not only be looked at | A [point](https://docs.virtax.dev/concepts/points) holds the memory and disks of a running machine. An ordinary Linux [`fork`](https://man7.org/linux/man-pages/man2/fork.2.html) brings only one thread along |
-| A live system that hardly waits | A capture holds the machine still for a moment, and the machine runs on ([measured](docs/measured.md)) |
-| A copy that can't affect the outside | Private networks between machines, with the way out closed |
-| Many saved steps | Copies share unchanged memory |
+| [`inside.py`](pelquin/inside.py) | Runs in the program itself. Sets the breakpoint with `sys.monitoring`, holds the one request, and does the stepping in the copy |
+| [`__main__.py`](pelquin/__main__.py) | Runs in the machine, next to the program. Finds all processes of the server and gets Pelquin into them |
+| [`live.py`](pelquin/live.py) | Runs on your computer. Has virtax capture the machine and start the copy |
+| [`together.py`](pelquin/together.py) | Captures several machines at one moment, and starts their copies |
+| [`rejoin.py`](pelquin/rejoin.py), [`rejoin.pl`](pelquin/rejoin.pl) | Give the copies their old addresses back, with Python or with Perl |
+| [`session.py`](pelquin/session.py) | Steps, steps back and tries |
+| [`terminal.py`](pelquin/terminal.py), [`dap.py`](pelquin/dap.py) | The terminal debugger, and the standard debugger protocol that VS Code speaks |
 
-## What has been proved
-
-Every line here ran on a real virtax cluster, made from nothing by [`ci/cluster.sh`](ci/cluster.sh), and each has a test that you can run again.
-
-| What | Result | Test |
-|---|---|---|
-| App and database copied at one moment, with customers buying | **120 of 120 copies right**, in six full runs of 20 rounds | [`two_on_virtax.py`](tests/two_on_virtax.py) |
-| Live requests during those runs | **88,000, and none failed** | Same file |
-| Steps back in a row, program and database together | **48 of 48** | [`limits_on_virtax.py`](tests/limits_on_virtax.py) |
-| Stopped at the line for 11 minutes, then the order finished across both copies | Works | [`long_on_virtax.py`](tests/long_on_virtax.py) |
-| The copy cannot reach the internet, and the live database is left alone | Works | [`on_virtax.py`](tests/on_virtax.py) |
-| gunicorn with three processes, and uvicorn, under load | Works, and nobody waited longer than 251 ms from the breakpoint on | [`servers_on_virtax.py`](tests/servers_on_virtax.py) |
-| Try a fix, step back over the `INSERT` and finish the order, across two machines | Works | [`terminal_two_on_virtax.py`](tests/terminal_two_on_virtax.py) |
-| A real VS Code window, step back among its buttons | Works | [`window_on_virtax.py`](tests/window_on_virtax.py) |
-| Stop on error | Works | [`back_on_virtax.py`](tests/back_on_virtax.py) |
-| Copies inside an open Redis transaction, on a machine without Python | Works | [`limits_on_virtax.py`](tests/limits_on_virtax.py) |
-| Pelquin leaves the live machine clean, and removes what a killed session left | Works | [`servers_on_virtax.py`](tests/servers_on_virtax.py) |
-| virtax refuses a capture | The live request goes on, you are told, and nothing is left behind | [`long_on_virtax.py`](tests/long_on_virtax.py) |
-
-All times, from every run, are in [what was measured](docs/measured.md).
+---
 
 ## Install
 
@@ -160,15 +255,13 @@ The program you debug must run Python 3.14 in a virtax machine where commands ru
 pelquin check MACHINE
 ```
 
-## Use it
+### Commands
 
 ```sh
 pelquin debug MACHINE /path/in/the/machine/app.py:18 --if "customer == 'mira'"
 pelquin debug MACHINE /path/in/the/machine/app.py:18 --with DATABASE_MACHINE
 pelquin debug MACHINE --error --unexpected
 ```
-
-The breakpoint is set in every process of the server, and in those that it starts while you wait. The first request that reaches the line stops, in a copy. `h` lists what you can type there: step, step back, change, try, fake.
 
 | Command | What it does |
 |---|---|
@@ -177,7 +270,25 @@ The breakpoint is set in every process of the server, and in those that it start
 | `pelquin leave MACHINE` | Takes Pelquin out of a live machine. A session does that itself when it ends; this is for one that was killed |
 | `pelquin clean` | Finds the copies and captures of a session that was killed, and asks before it removes them |
 
-### VS Code
+### In the copy
+
+| You type | What happens |
+|---|---|
+| `n` · `s` · `o` · `c` | Step over, step into, step out, run to the end |
+| `b` | Step back |
+| `p EXPRESSION` | Work something out |
+| `NAME = VALUE` | Change a value |
+| `try NAME = VALUE ; NAME = VALUE` | Try each in a copy of its own |
+| `fake FUNCTION = VALUE` | Calls of it give this value |
+| `w` · `h` · `q` | Show the line again, help, quit and remove the copies |
+
+### Stop on an error instead of a line
+
+`--error` waits for the first new error and gives you a copy at the line that failed. `--unexpected` leaves out errors that the program names in an `except` itself.
+
+---
+
+## VS Code
 
 ```sh
 python3 vscode/build.py
@@ -186,7 +297,9 @@ code --install-extension pelquin.vsix
 
 Run these in a clone of this repository. Then copy [`vscode/launch.example.json`](vscode/launch.example.json) to `.vscode/launch.json` in your project, fill in the machine and where your files are in it, set a breakpoint, with a condition if you like, and press F5. The step buttons work, step back too. `fake charge = 200` works in the debug console.
 
-## Try it without virtax
+---
+
+## Run it locally
 
 You need Docker and Python 3. This builds a small shop with a real PostgreSQL, runs the tests against it, gunicorn and uvicorn servers among them, and ends in `PASS` or `FAIL`:
 
@@ -214,7 +327,23 @@ python -m pelquin 1 step run
 
 `SYS_PTRACE` lets one program enter another, which Linux does not allow in a container otherwise. There is no copy here, so `hold` stops the one shop there is. Say it within 10 seconds, or the request goes on. `docker stop pelquin-dev` ends it.
 
-## Before you use it on a real server
+---
+
+## Safety, enforced at the breakpoint
+
+| What could go wrong | What Pelquin does | Test |
+|---|---|---|
+| Nothing captures the machine, and the request hangs | It goes on by itself after 10 seconds, or 4 in an async server | [`test_nobody_decides_and_the_request_goes_on`](tests/test_breakpoint.py) |
+| Many requests reach the line at once | One stops, the others go on | [`test_only_one_of_many_requests_stops`](tests/test_breakpoint.py) |
+| The condition is wrong or throws an error | No request is stopped | [`test_condition_that_is_false_or_broken_never_stops_a_request`](tests/test_breakpoint.py) |
+| virtax refuses the capture | The live request goes on, you are told, and nothing is left behind | [`long_on_virtax.py`](tests/long_on_virtax.py) |
+| The copy charges a card or emails a customer | It has no way out to the internet | [`on_virtax.py`](tests/on_virtax.py) |
+| The editor crashes while a breakpoint is set | The breakpoint is taken back | [`test_an_editor_that_dies_takes_the_breakpoint_with_it`](tests/test_dap.py) |
+| The server replaces a worker while you wait | The new one gets the breakpoint too | [`test_a_replaced_process_gets_the_breakpoint_too`](tests/test_servers.py) |
+| Pelquin stays in the live server afterwards | It takes itself out: no thread, no file, no callback | [`test_leaving_leaves_nothing`](tests/test_servers.py) |
+| A session is killed, and its copies stay | `pelquin clean` finds and removes them | [`servers_on_virtax.py`](tests/servers_on_virtax.py) |
+
+### Before you use it on a real server
 
 - **Live requests are held for a moment, never dropped.** They wait while virtax captures the machine, first when you set the breakpoint and again when it is hit. In the six runs above, on GitHub's 2-processor machines, the longest wait was 2.4 seconds, and on the fastest of them 0.36. [All times](docs/measured.md).
 - **The request can't get stuck.** If nothing captures the machine, it goes on by itself after 10 seconds, or 4 in an async server.
@@ -223,7 +352,57 @@ python -m pelquin 1 step run
 
 [Every limit in detail](docs/limits.md).
 
-## Run the tests on virtax
+---
+
+## Engineering decisions & the hard problems
+
+- **"Captured" is not "taken".** `vx machine capture` answers when the cluster has agreed on the capture, and a resume can overtake it. Pelquin waits for the frozen disk in the point before it lets both machines go on. Without that, two copies might not be from one moment.
+- **The slow capture comes first.** A machine's first capture writes all of its memory, later ones only what changed. So Pelquin takes the first one when the breakpoint is set, before anybody stands at the line.
+- **A sleeping server doesn't let you in.** A program enters a debugger only between two lines of Python, and an idle server runs none. Pelquin wakes it with a signal that the program handles anyway, and never sends one that it doesn't.
+- **A server is more than one process.** The breakpoint goes into all of them, and into those that start or are still loading while you wait. The first one hit wins, and it is taken back everywhere else.
+- **An event loop is not a thread.** In an async server, one waiting request makes all others of that process wait. Pelquin sees that, warns you, and lets go after 4 seconds.
+- **A pause must always end.** While two machines are held, a separate program watches. If Pelquin itself dies or takes too long, that one lets them go on.
+- **Nothing on the live disk.** Pelquin's files are in the machine's memory only, and are removed at the end.
+
+---
+
+## What's real, the status table
+
+Every line ran on a real virtax cluster, made from nothing by [`ci/cluster.sh`](ci/cluster.sh).
+
+| Capability | Status | Proof |
+|---|---|---|
+| **App and database copied at one moment**, with customers buying | **Real:** 120 of 120 copies right, 88,000 live requests, none failed | [`two_on_virtax.py`](tests/two_on_virtax.py) |
+| **Breakpoint in a live server**, copy at the line, live database left alone | **Real** | [`on_virtax.py`](tests/on_virtax.py) |
+| **Step back**, program and database together | **Real:** 48 of 48 in a row | [`limits_on_virtax.py`](tests/limits_on_virtax.py) |
+| **Several fixes at once**, from the terminal | **Real** | [`terminal_on_virtax.py`](tests/terminal_on_virtax.py) |
+| **The whole session across two machines:** try a fix, step back over the `INSERT`, finish the order | **Real** | [`terminal_two_on_virtax.py`](tests/terminal_two_on_virtax.py) |
+| **VS Code**, a real window, step back among its buttons | **Real** | [`window_on_virtax.py`](tests/window_on_virtax.py) |
+| **Stop on error** | **Real** | [`back_on_virtax.py`](tests/back_on_virtax.py) |
+| **gunicorn with three processes, and uvicorn**, under load | **Real:** nobody waited longer than 251 ms from the breakpoint on | [`servers_on_virtax.py`](tests/servers_on_virtax.py) |
+| **11 minutes at the line**, then the order finished across both copies | **Real** | [`long_on_virtax.py`](tests/long_on_virtax.py) |
+| **Inside an open Redis transaction**, on a machine without Python, with a faked payment | **Real** | [`limits_on_virtax.py`](tests/limits_on_virtax.py) |
+
+All times, from every run, are in [what was measured](docs/measured.md).
+
+---
+
+## Tests
+
+`tests/run.sh` runs these in Docker, on every push too:
+
+| Suite | Tests | What it covers |
+|---|---|---|
+| [`test_breakpoint.py`](tests/test_breakpoint.py) | 11 | Stopping, stepping, changing, faking, and letting go |
+| [`test_servers.py`](tests/test_servers.py) | 10 | gunicorn and uvicorn, several processes, not as root, and leaving |
+| [`test_errors.py`](tests/test_errors.py) | 9 | Stop on error |
+| [`test_dap.py`](tests/test_dap.py) | 8 | The editor's protocol, and editors that die |
+| [`test_cli.py`](tests/test_cli.py) | 4 | The command, and packing the extension |
+| **Total** | **42** | |
+
+It also runs [a whole terminal session](tests/test_terminal.py), and [50 requests a second with a breakpoint every two seconds](tests/load.py).
+
+### On virtax
 
 They make their own machines and networks, and remove them at the end. Use a cluster made for trying things all the same:
 
@@ -233,16 +412,48 @@ python3 tests/servers_on_virtax.py
 
 Or start the workflow [on virtax](.github/workflows/virtax.yml) by hand and name the files. It makes the cluster too. A test ends in `FAIL` when something is wrong, and the speed tests say `TOO SLOW` when all is right but a live request took half a second or more.
 
+---
+
+## Project layout
+
+```
+pelquin/
+├── pelquin/                  # The debugger, see the components above
+│   ├── cli.py                # The command `pelquin`
+│   ├── inside.py             # Runs in the program: the breakpoint
+│   ├── __main__.py           # Runs in the machine: finds the server's processes
+│   ├── live.py               # Has virtax capture and copy
+│   ├── together.py           # Several machines at one moment
+│   ├── rejoin.py, rejoin.pl  # Old addresses for the copies
+│   ├── session.py            # Steps, steps back, tries
+│   ├── terminal.py           # The terminal debugger
+│   └── dap.py                # The protocol that VS Code speaks
+├── vscode/                   # The VS Code extension, and what packs it
+├── shop/                     # The small shop with PostgreSQL that Mira buys from
+├── tests/                    # test_*.py run in Docker, *_on_virtax.py on a cluster
+├── ci/cluster.sh             # Makes a virtax cluster of one on a GitHub machine
+├── demo/                     # The video, its source, and the recorded session
+├── docs/                     # What was measured, and every limit
+└── Dockerfile                # The shop's machine
+```
+
+---
+
+## Tech stack
+
+- **Debugger:** Python, standard library only. `sys.monitoring` and `sys.remote_exec` in the live program
+- **Copies:** virtax 0.1.28 points, private networks and disks, through `vx`
+- **Editor:** VS Code, through the Debug Adapter Protocol
+- **Tests:** Docker, PostgreSQL, Redis, gunicorn, uvicorn, and a real virtax cluster on GitHub Actions
+
+---
+
 ## What comes next
 
 - Times on a physical server, where virtax is at home.
 - C, C++ and Rust through GDB, and then Node.js. Python 3.14 came first because a debugger can [enter a running Python program](https://docs.python.org/3/library/sys.html#sys.remote_exec) without a restart.
 
-## Other tools and earlier research
-
-[Dynatrace Live Debugger](https://docs.dynatrace.com/docs/observe/application-observability/live-debugger) and similar tools show values from live code without stopping it. They fit when one value answers the question. Pelquin is for when you need to go on from the line and see what happens next.
-
-The ideas behind it are older. [Halting a distributed program](https://minds.wisc.edu/items/7db9610b-c84a-426a-8bda-0855f78fd04a) in a consistent state was studied in 1988, and [stepping backwards with virtual machines](https://usenix.org/conference/2005-usenix-annual-technical-conference/debugging-operating-systems-time-traveling) in 2005.
+---
 
 ## License
 
