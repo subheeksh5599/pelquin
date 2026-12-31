@@ -1,0 +1,13 @@
+What the voice says in pelquin.mp4, and at which second. The voice is Kyutai TTS 1.6B, run on a Mac.
+
+  0.6  Pelquin puts a breakpoint in your live server. It stops in a copy, and the live one goes on.
+ 12.2  One customer, Mira, can't check out. The cause is in the live data.
+ 17.6  Pelquin sets a breakpoint in the running shop, only for Mira. Nothing is restarted.
+ 25.0  Her request reaches it. Virtax copies the shop and its database at one moment.
+ 31.4  This is the copy. Her discount is fifteen. It should be zero point one five.
+ 38.4  So we try three fixes at once, each in copies of its own.
+ 44.4  Zero point one five gives the right total.
+ 55.2  Step back, and both machines return, database included.
+ 67.8  The order now works in the copy.
+ 78.5  The live shop gave Mira its own answer, and has no order of hers.
+ 86.2  Two machines were copied together a hundred times, and every copy was right. No live request failed, but some waited, for up to two point four seconds.

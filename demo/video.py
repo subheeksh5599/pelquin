@@ -1,7 +1,7 @@
 """Makes the demo video from a recorded session: python3 demo/video.py demo/pelquin.cast OUT.mp4 [2026-12-31]
 
 The session plays at the speed it had, with nothing cut. Only the title, the closing page and the line of explanation at the
-bottom are added. Needs ffmpeg, Pillow and the font Menlo, so a Mac.
+bottom are added. The voice in demo/pelquin.mp4 was mixed in afterwards. Needs ffmpeg, Pillow and the font Menlo, so a Mac.
 """
 import json
 import os

@@ -59,13 +59,13 @@ A request is there. Copying the machine; the live request goes on.
 
 Her discount was stored as 15 and should be 0.15. Each fix ran against her real data, in a copy of its own. The live shop's database was never touched, and it went on selling.
 
-**[Watch the video](demo/pelquin.mp4)** (a minute and a half, no sound). It is a whole session with the shop and its database on two machines, recorded on virtax on 31 December 2026. To see the same session in your own terminal, you need only Python 3:
+**[Watch the video](demo/pelquin.mp4)** (a minute and a half, with a computer's voice). It is a whole session with the shop and its database on two machines, recorded on virtax on 31 December 2026. To see the same session in your own terminal, you need only Python 3:
 
 ```sh
 python3 demo/play.py demo/pelquin.cast
 ```
 
-[`tests/record_demo.py`](tests/record_demo.py) made the recording. It runs every command it shows, and changes nothing in the output. [`demo/video.py`](demo/video.py) made the video from it, at the speed it had and with nothing cut.
+[`tests/record_demo.py`](tests/record_demo.py) made the recording. It runs every command it shows, and changes nothing in the output. [`demo/video.py`](demo/video.py) made the video from it, at the speed it had and with nothing cut. The voice was added after that, and says [this](demo/narration.txt).
 
 ## What it does
 
