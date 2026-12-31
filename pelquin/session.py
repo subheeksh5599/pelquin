@@ -3,12 +3,33 @@
 Before each step virtax captures the copy, memory and disks at one instant. A step back starts a new machine from the
 latest of those points and goes on there, so the program, its files and its database are all as they were.
 """
-from .live import Failed, capture, copy, pelquin, vx
+from .live import Failed, capture, copy, inside, pelquin, vx
 
 STEPS = ("over", "into", "out", "run")
 # virtax lets a machine's memory lie on 64 layers, and each point adds one. The rest is room for the points that the
 # live machine had before, and for those of the copy it all started with.
 MOST = 48
+
+
+RESUMED = "dmesg | grep -c 'virtax_guest: resumed' || true"
+UNTIL_RESUMED = f"""for i in $(seq 200); do [ "$({RESUMED})" -gt "$1" ] && exit 0; sleep 0.05; done; echo no"""
+
+
+def capture_now(machine, name):
+    """Captures a machine and comes back once that has happened, which is before the point is in the pool.
+
+    `vx machine capture` answers when the capture is agreed, not when it is done. The machine's own kernel log says
+    when it went on after it.
+    """
+    before = inside(machine, "sh", "-c", RESUMED).strip()
+    point = capture(machine, name)
+    try:
+        if inside(machine, "sh", "-c", UNTIL_RESUMED, "sh", before).strip():
+            vx("point", "wait", point)
+    except Exception:
+        vx("point", "remove", point)
+        raise
+    return point
 
 
 def remove_machine(machine):
@@ -47,13 +68,7 @@ class Session:
         if len(self.points) >= MOST:
             raise Failed(f"{MOST} steps are kept, which is as many as there is room for; go back, or close this and start again")
         self.count += 1
-        point = capture(self.machine, f"{self.name}-before-{self.count}")
-        try:
-            vx("point", "wait", point)  # `capture` answers before the machine is captured; the step must come after
-        except Exception:
-            vx("point", "remove", point)
-            raise
-        self.points.append(point)
+        self.points.append(capture_now(self.machine, f"{self.name}-before-{self.count}"))
         seen = self.ask("step", kind)
         self.finished = seen["state"] == "finished"
         return seen
@@ -68,6 +83,8 @@ class Session:
         self.made.add(before)
         vx("point", "remove", self.points.pop())
         if left in self.made:
+            for point in self.points:  # those not in the pool yet would be lost with the machine
+                vx("point", "wait", point)
             remove_machine(left)
             self.made.discard(left)
         return self.view()
