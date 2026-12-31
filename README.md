@@ -4,22 +4,22 @@
 
 ### Put a breakpoint in your live server. It stops in a copy, and the live one goes on.
 
-![status](https://img.shields.io/badge/status-being%20built-orange)
+![status](https://img.shields.io/badge/status-works%20on%20virtax-green)
 ![runs on](https://img.shields.io/badge/runs%20on-virtax-blue)
 ![first language](https://img.shields.io/badge/first%20language-Python-3776AB)
 
-[How it works](#how-it-works) · [Status](#status) · [Try it](#try-it) · [Limits](#limits)
+[See it](#see-it) · [How it works](#how-it-works) · [What was measured](#what-was-measured) · [Try it](#try-it) · [Limits](#limits)
 
 </div>
 
 Pelquin is a debugger for live systems. When a request reaches the line you chose, it copies the whole running system: the app, its database and the connections between them. The live system goes on. The copy stays at that line, with a real debugger attached.
 
-> **Works on one virtax machine; two machines are being built.** The [status table](#status) says what runs today, with the measured times, the bad ones too.
+> Works on real virtax, with the app and its database on one machine or on two. It does not reach its own speed goal on GitHub's small machines yet, and the [measured times](#what-was-measured) say by how much.
 
 ## Contents
 
 - [The problem](#the-problem)
-- [An example](#an-example)
+- [See it](#see-it)
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [Why it needs virtax](#why-it-needs-virtax)
@@ -35,26 +35,41 @@ Pelquin is a debugger for live systems. When a request reaches the line you chos
 
 On your own computer, you find a bug by stopping the program at a line, looking at every value and going on step by step. On a live server, that would make every user wait. So you read logs, add another log line, deploy again and hope the bug comes back.
 
-## An example
+## See it
 
-Checkout fails for one customer.
+Checkout fails for one customer, mira. This is from a real session on virtax, shortened:
 
-1. You set a breakpoint on the checkout line, for that customer only.
-2. They try again. A copy of the shop stops at that line, and the real shop goes on selling.
-3. In the copy, you step through the order and see the wrong price.
-4. You step back, change the price and run on. The order goes through in the copy.
+```text
+$ python3 -m pelquin.terminal $SHOP /srv/shop/app.py:18 --if "customer == 'mira'"
+A request is there. Copying the machine; the live request goes on.
 
-Now you know the cause, and the live shop's data was never touched.
+  /srv/shop/app.py, line 18, in checkout
+  ->   18      total = price * (1 - discount)
+     customer = 'mira'
+     discount = Decimal('15')
+     price = Decimal('220')
+
+(copy) try discount = Decimal('0.15') ; discount = Decimal('1.5') ; discount = 0
+  as it is: raised CheckViolation('new row for relation "orders" violates check constraint ...
+  discount = Decimal('0.15'): returned {'order': 1, 'total': '187.00'}
+  discount = Decimal('1.5'): raised CheckViolation('new row for relation "orders" violates check constraint ...
+  discount = 0: returned {'order': 1, 'total': '220.00'}
+  4 copies, 4.6 s. The copy you are in has not changed.
+```
+
+Her discount was stored as 15 and should be 0.15. Each fix ran against her real data, in a copy of its own. The live shop's database was never touched, and it went on selling.
 
 ## What it does
 
-The core is a breakpoint in a live system that stops only in a copy. Three features build on it:
+The core is a breakpoint in a live system that stops only in a copy. In the copy you see values, change them and step on. The rest builds on that:
 
 | Feature | What you get |
 |---|---|
-| **Step back** | Every step is saved, so you can return to the one before |
+| **Step back** | Every step is captured first, so you can return to the one before, with the database as it was then |
+| **Try fixes** | Several changes at once, each in a copy of its own, and how the function ends with each |
 | **Stop on error** | The first time a new error is thrown, a copy waits at the line that failed |
-| **Your own editor** | VS Code connects to the copy through its standard debugger protocol |
+| **App and database together** | Two machines copied as they were at one moment, with the connection between them still open |
+| **Your own editor** | VS Code through its standard debugger protocol, or a terminal |
 
 ## How it works
 
@@ -81,7 +96,13 @@ sequenceDiagram
 4. **Seal.** The copy has no way out to the internet, so it can't email a customer or charge a card.
 5. **Debug.** Your editor connects to the copy. Each step is captured first, and "step back" starts the capture before it.
 
-With an app and its database on two machines, both are to be captured at one moment, with the connection between them still open in the copies. This part is not finished.
+### Two machines at one moment
+
+virtax captures each machine at an instant of its own. Two such captures do not fit together: one machine could remember an answer that the other has not given yet. So Pelquin pauses both, captures both, waits until both captures are really taken, and lets both go on. A packet that was on its way is in neither copy, which is what a lost packet is, and TCP sends it again. The test also captures them one after the other without a pause, and shows that those copies do not fit.
+
+virtax gives every copy a new address, and drops what is sent from any other. So the old addresses come back on a small tunnel between the copies, and the open connection goes on inside it. virtax itself is not changed. If the program that holds the machines dies, a separate one lets them go on.
+
+The code explains the rest: [`together.py`](pelquin/together.py), [`rejoin.py`](pelquin/rejoin.py).
 
 ## Why it needs virtax
 
@@ -98,32 +119,47 @@ With an app and its database on two machines, both are to be captured at one mom
 
 | Part | State | Proof |
 |---|---|---|
-| Breakpoint in a running Python 3.14 server, without a restart, with a condition, firing once | Works on virtax | [`tests/on_virtax.py`](tests/on_virtax.py) |
-| A copy that stands at the line, can be changed and run on, and leaves the live database alone | Works on virtax | Same file |
-| The copy cannot reach the internet | Works on virtax | Same file |
-| Every live request is answered while the machine is captured | Works on virtax | Same file |
-| The slowest live request takes under half a second | **Not met on GitHub's machines** | [Measured below](#what-was-measured) |
-| Step back, program and database together | Works on virtax: 24 steps back in a row, over a real `INSERT` and its commit | [`tests/back_on_virtax.py`](tests/back_on_virtax.py) |
-| Stop on error | Works on virtax | Same file |
-| Debug adapter for VS Code | Works on virtax, tested by sending it the messages an editor sends. Not tried in a VS Code window yet | [`tests/editor_on_virtax.py`](tests/editor_on_virtax.py) |
-| App and database on two machines, captured together | Being built | None yet |
+| Breakpoint in a running Python 3.14 server, without a restart, with a condition, firing once | Works | [`tests/on_virtax.py`](tests/on_virtax.py) |
+| A copy that stands at the line, can be changed and run on, and leaves the live database alone | Works | Same file |
+| The copy cannot reach the internet | Works | Same file |
+| Every live request is answered while the machine is captured | Works | Same file |
+| Step back, program and database together | Works: 24 steps back in a row, over a real `INSERT` and its commit, in two runs | [`tests/back_on_virtax.py`](tests/back_on_virtax.py) |
+| Stop on error | Works | Same file |
+| Terminal debugger, and trying fixes in copies | Works | [`tests/terminal_on_virtax.py`](tests/terminal_on_virtax.py) |
+| Debug adapter for VS Code | Works, tested by sending it the messages an editor sends. Not tried in a VS Code window yet | [`tests/editor_on_virtax.py`](tests/editor_on_virtax.py) |
+| App and database on two machines, copied at one moment | Works: right in 100 of 100 rounds over the last five runs | [`tests/two_on_virtax.py`](tests/two_on_virtax.py) |
+| The terminal debugger across both: try a fix, step back over the `INSERT`, finish the order | Works, one run | [`tests/terminal_two_on_virtax.py`](tests/terminal_two_on_virtax.py) |
+| The slowest live request takes under half a second | **Not reached reliably on GitHub's machines** | [Below](#what-was-measured) |
 
 ## What was measured
 
-31 December 2026, virtax 0.1.28, on GitHub's machines for private repositories: 2 processors and 7 GB, shared by virtax, the live machine, its customers and the copy. The shop's machine had 2 processors and 1 GB, and got 50 requests a second from another machine that was never captured. No request failed in any run. GitHub gives each run whatever machine is free, and the times depend on it a lot.
+31 December 2026, virtax 0.1.28, on GitHub's machines for private repositories: 2 processors and 7 GB, shared by virtax, the live machines, the customers and the copies. The live shop got 50 requests a second from another machine that was never captured, because virtax sets a captured machine's own clock back by the time it was held. The goal is that no live request takes half a second.
 
-| What was done | Processor | Slowest live request, each time |
+No live request failed in any of these runs. The times depend a lot on the computer that GitHub hands out:
+
+| One machine, slowest live request | Processor | Each time |
 |---|---|---|
-| First capture of a machine, no breakpoint | EPYC 9V74 | 614 ms |
-| | EPYC 9V45 | 453 and 494 ms |
-| Later captures, no breakpoint | EPYC 9V74 | 419 and 385 ms |
-| | EPYC 9V45 | 389, 293, 380 and 396 ms |
-| Later captures with a copy made from each | EPYC 9V45 | 433, 427 and 405 ms |
-| Breakpoint, first capture and copy | EPYC 7763 | 1151 ms |
+| Capture alone, the first of a machine | EPYC 9V74 | 614 ms |
+| | EPYC 9V45 | 453, 494 ms |
+| Capture alone, later ones | EPYC 9V74 | 419, 385 ms |
+| | EPYC 9V45 | 389, 293, 380, 396 ms |
+| Capture and copy, later ones | EPYC 9V45 | 433, 427, 405 ms |
+| At a breakpoint, before the change below | EPYC 7763 | 1151 ms |
+| At a breakpoint, after it | EPYC 9V74 | 546, 459, 470 ms |
 
-virtax held the machine for a small part of that time. The rest is the machine being slow just after: GitHub's machines are virtual machines themselves, and there virtax does not put a machine's memory back in reach after a capture, so each page costs a fault at its first use. virtax's source says it does put it back on a physical server. Pelquin has not been measured on one.
+The change: the first capture of a machine is the slow one, so Pelquin takes it when the breakpoint is set, before anybody waits. That moves the cost, it does not remove it: around that first capture the slowest requests took 726, 547 and 525 ms.
 
-A step takes about 0.7 seconds, because the copy is captured first, and a step back about 1.1 seconds (24 of each, one run). The copy was ready between 1 and 10 seconds after the capture.
+| Two machines, 20 rounds each | Processor | Slowest live request | Rounds under half a second |
+|---|---|---|---|
+| | Xeon 6975P-C | 363 ms | 20 of 20 |
+| Same code as the row above | Xeon 8573C | 1499 ms | 0 of 20 |
+| The code as it is now | Xeon 6973P-C | 1072 ms | 0 of 20 |
+
+Two older versions took up to 2382 and 1419 ms. A run before those got three rounds right, with requests of up to 9.3 seconds, and then ran out of memory because the test left its copies behind.
+
+virtax holds one machine for a small part of the time. The rest is the machine being slow just after: GitHub's machines are virtual machines themselves, and there virtax does not put a machine's memory back in reach after a capture, so each page costs a fault at its first use. virtax's source says it does put it back on a physical server. Pelquin has not been measured on one.
+
+On one machine a step takes about 0.7 seconds, because the copy is captured first, and a step back about 1.1 seconds (24 of each, two runs). Trying three fixes took 4.6 seconds (one run). With the first capture taken beforehand, the copy was ready 2 to 3 seconds after the hit on one machine (up to 10 without it), and 4.5 to 6.4 on two.
 
 ## Try it
 
@@ -153,13 +189,28 @@ python -m pelquin 1 step run
 
 There is no copy here, so `hold` stops the one shop there is. Say it within 10 seconds, or the request goes on. `docker stop pelquin-dev` ends it.
 
-**With virtax.** `vx` must be on your PATH, with `VIRTAX_API` and `VIRTAX_API_KEY` set. The tests make their own machines and networks and remove them at the end. Use a cluster made for trying things all the same:
+**With virtax.** `vx` must be on your PATH, with `VIRTAX_API` and `VIRTAX_API_KEY` set, and the Python program must run as root in its machine. To stop one of your own requests:
+
+```sh
+python3 -m pelquin.terminal MACHINE /path/in/the/machine/app.py:18 --if "customer == 'mira'"
+python3 -m pelquin.terminal MACHINE /path/in/the/machine/app.py:18 --with DATABASE_MACHINE
+python3 -m pelquin.terminal MACHINE --error
+```
+
+`--pid` names the Python program's process, 1 unless you say otherwise. `h` lists what you can type. Leaving with `q` removes every copy.
+
+The tests make their own machines and networks and remove them at the end. Use a cluster made for trying things all the same:
 
 ```sh
 python3 tests/on_virtax.py
 python3 tests/back_on_virtax.py
+python3 tests/terminal_on_virtax.py
 python3 tests/editor_on_virtax.py
+python3 tests/two_on_virtax.py
+python3 tests/terminal_two_on_virtax.py
 ```
+
+`on_virtax.py` and `two_on_virtax.py` end in `FAIL` when a live request takes longer than half a second, also if all else is right. On GitHub's machines that is what usually happens.
 
 The workflow [on virtax](.github/workflows/virtax.yml) does the same on GitHub, cluster included. Start it by hand and name the test.
 
@@ -167,7 +218,7 @@ The workflow [on virtax](.github/workflows/virtax.yml) does the same on GitHub, 
 
 The extension in [`vscode/`](vscode) starts the debug adapter. It needs Python 3.9 or newer on your computer and has no other packages.
 
-1. Copy [`vscode/launch.example.json`](vscode/launch.example.json) to `.vscode/launch.json`, and fill in the live machine, the process and a network for the copies.
+1. Copy [`vscode/launch.example.json`](vscode/launch.example.json) to `.vscode/launch.json`, and fill in the live machine, the process and a network for the copies. `"with"` takes a list of machines to capture at the same moment, such as the database's; that setting has only been run from the terminal so far.
 2. In this folder, run `code --extensionDevelopmentPath="$PWD/vscode" "$PWD"`. This loads the extension for that window only.
 3. Set a breakpoint in `shop/app.py`, with a condition if you like, and press F5.
 
@@ -175,7 +226,8 @@ One breakpoint works at a time. Values show for the innermost function, as text,
 
 ## What comes next
 
-- The app and its database on two machines, captured at one moment.
+- A physical server, to see what the times are where virtax is at home.
+- Less waiting on small machines.
 - C, C++ and Rust through GDB, and then Node.js. Python 3.14 came first because a debugger can [enter a running Python program](https://docs.python.org/3/library/sys.html#sys.remote_exec) without a restart.
 
 ## Limits
@@ -183,9 +235,11 @@ One breakpoint works at a time. Values show for the innermost function, as text,
 - **Only what runs on virtax is copied.** A database hosted elsewhere is not.
 - **The copy holds real customer data.** It needs the same care as the live system.
 - **Calls to the outside get no answer in the copy.** A step that calls a payment service will fail there.
-- **The live system is slow for a moment.** The request at the breakpoint waits for the capture, and others were slow for up to about a second. If nothing captures the machine, the request goes on by itself after 10 seconds.
+- **The live system is slow for a moment.** The request at the breakpoint waits for the capture, and others were slow for up to about a second and a half ([measured](#what-was-measured)). If nothing captures the machine, the request goes on by itself after 10 seconds.
 - **Stop on error stops at errors the program handles too,** because Python cannot tell yet whether somebody will. Name a type of error to narrow it. An error raised in a library shows at the program's own line where it came out, and changing a value there does not try that line again.
 - **The same error** means the same type, file and line, and is forgotten when the program restarts.
+- **Copies need room.** Each takes memory beside the live machine. When there is none, Pelquin says so, and the live request goes on.
+- **Two machines need Python and root in both,** and PostgreSQL is the only database tried. Staying at a line for more than a few minutes has not been tried.
 - **At most 48 steps back are kept,** because virtax stacks at most 64 layers of memory. 24 were tested.
 
 ## Other tools and earlier research

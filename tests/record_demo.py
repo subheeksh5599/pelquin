@@ -21,7 +21,7 @@ ORDER = """import sys, urllib.request as u, urllib.error as e
 try: print(u.urlopen(u.Request('http://127.0.0.1:8000/checkout?customer=%s&product=%s' % tuple(sys.argv[1:]), method='POST'), timeout=60).read().decode())
 except e.HTTPError as x: print('HTTP', x.code, x.read().decode())
 """
-BUY = "vx machine exec $SHOP -- python order.py mira desk"
+BUY = "vx machine exec $SHOP -- python /order.py mira desk"
 TYPED = ["try discount = Decimal('0.15') ; discount = Decimal('1.5') ; discount = 0", "discount = Decimal('0.15')", "n", "b", "n", "o", "q"]
 
 
@@ -59,6 +59,8 @@ def main():
     cast = Cast()
     cast.out("\x1b[2m# A live shop on virtax. Checkout fails for one customer, mira.\x1b[0m\n")
     cast.command(BUY)
+    if "HTTP 500" not in cast.events[-1][2]:
+        raise SystemExit(f"FAIL: her first order should fail with HTTP 500: {cast.events[-1][2]}")
     debug = f"""python3 -m pelquin.terminal $SHOP {APP}:{line_of('total = price')} --if "customer == 'mira'" --pid {pid}"""
     cast.out("\x1b[2m# She tries again once the breakpoint is set, from another terminal:  " + BUY + " > mira.txt\x1b[0m\n")
     cast.prompt(debug)
