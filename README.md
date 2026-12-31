@@ -59,6 +59,14 @@ A request is there. Copying the machine; the live request goes on.
 
 Her discount was stored as 15 and should be 0.15. Each fix ran against her real data, in a copy of its own. The live shop's database was never touched, and it went on selling.
 
+To watch a whole session, recorded on virtax on 31 December 2026, you need only Python 3. It takes about a minute:
+
+```sh
+python3 demo/play.py demo/pelquin.cast
+```
+
+[`tests/record_demo.py`](tests/record_demo.py) made the recording. It runs every command it shows, and changes nothing in the output.
+
 ## What it does
 
 The core is a breakpoint in a live system that stops only in a copy. In the copy you see values, change them and step on. The rest builds on that:
@@ -159,7 +167,7 @@ Two older versions took up to 2382 and 1419 ms. A run before those got three rou
 
 virtax holds one machine for a small part of the time. The rest is the machine being slow just after: GitHub's machines are virtual machines themselves, and there virtax does not put a machine's memory back in reach after a capture, so each page costs a fault at its first use. virtax's source says it does put it back on a physical server. Pelquin has not been measured on one.
 
-On one machine a step takes about 0.7 seconds, because the copy is captured first, and a step back about 1.1 seconds (24 of each, two runs). Trying three fixes took 4.6 seconds (one run). With the first capture taken beforehand, the copy was ready 2 to 3 seconds after the hit on one machine (up to 10 without it), and 4.5 to 6.4 on two.
+On one machine a step takes about 0.7 seconds, because the copy is captured first, and a step back about 1.1 seconds (24 of each, two runs). Trying three fixes took 4.6 and 8.3 seconds (two runs). With the first capture taken beforehand, the copy was ready 2 to 3 seconds after the hit on one machine (up to 10 without it), and 4.5 to 6.4 on two.
 
 ## Try it
 
