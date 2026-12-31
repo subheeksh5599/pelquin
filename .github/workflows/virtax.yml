@@ -20,6 +20,8 @@ jobs:
       - run: . ~/virtax.env && python3 "tests/$TEST"
         env:
           TEST: ${{ inputs.test }}
+      - if: always()
+        run: sudo journalctl -u virtax-worker --no-pager -o short-precise | grep -iE 'captur|held|paused|took_ms' | tail -60 | cut -c1-900
       - if: failure()
         run: |
           . ~/virtax.env 2> /dev/null && { vx machine list; vx point list; vx cluster pool; } || true

@@ -29,18 +29,20 @@ def check(what, right, seen=""):
         failed.append(what)
 
 
-# Runs in the live machine: requests at a steady pace, and at a given second one from mira, who has the wrong discount.
+# Runs in a machine of its own, because virtax sets the clocks of a captured machine back by the time it was held.
+# Requests at a steady pace, and at a given second one from mira, who has the wrong discount.
 LOAD = r'''
 import json, sys, threading, time, urllib.error, urllib.request
-rate, seconds, mira_at = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
-took, wrong, mira = [], [], {}
+rate, seconds, mira_at, shop = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
+took, wrong, mira, slow = [], [], {}, []
 def buy(who):
-    t = time.perf_counter()
+    t, began = time.perf_counter(), time.time()
     try:
-        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:8000/checkout?customer={who}&product=desk", method="POST"), timeout=30) as r: status = r.status
+        with urllib.request.urlopen(urllib.request.Request(f"http://{shop}:8000/checkout?customer={who}&product=desk", method="POST"), timeout=30) as r: status = r.status
     except urllib.error.HTTPError as e: status = e.code
     except Exception as e: status = type(e).__name__
     t = time.perf_counter() - t
+    if t > 0.1: slow.append([round(began, 3), round(t * 1000)])
     if who == "mira": mira.update(status=status, ms=round(t * 1000, 1))
     else:
         took.append(t)
@@ -53,7 +55,7 @@ for i in range(int(rate * seconds)):
     th = threading.Thread(target=buy, args=(who,)); th.start(); threads.append(th)
 for th in threads: th.join()
 took.sort()
-print(json.dumps({"requests": len(took), "wrong": len(wrong), "middle_ms": round(took[len(took)//2]*1000, 1), "p99_ms": round(took[int(len(took)*.99)]*1000, 1), "slowest_ms": round(took[-1]*1000, 1), "mira": mira}))
+print(json.dumps({"requests": len(took), "wrong": len(wrong), "middle_ms": round(took[len(took)//2]*1000, 1), "p99_ms": round(took[int(len(took)*.99)]*1000, 1), "slowest_ms": round(took[-1]*1000, 1), "mira": mira, "slow": sorted(slow)}))
 '''
 
 
@@ -61,7 +63,8 @@ def sql(machine, text):
     return inside(machine, "psql", "-U", "postgres", "-h", "/run/postgresql", "shop", "-Atc", text).strip()
 
 
-def main():
+def open_shop():
+    """The live shop, a machine with its customers, and a network for copies."""
     live_net, copy_net = made("network", "create", "--name", "live")["id"], made("network", "create", "--name", "copies")["id"]
     boot = made("disk", "from-image", IMAGE, "--name", "shop-boot")["id"]
     vx("disk", "wait", boot, timeout=300)
@@ -75,15 +78,29 @@ def main():
         with open(f"{HERE}/../shop/{name}", "rb") as f:
             vx("machine", "fs", "write", shop, f"/srv/shop/{name}", data=f.read())
     put_in(shop)
-    vx("machine", "fs", "write", shop, "/tmp/load.py", data=LOAD.encode())
     inside(shop, "touch", "/srv/go")
     inside(shop, "python", "-c", "import time, urllib.request\nfor _ in range(300):\n try: urllib.request.urlopen('http://127.0.0.1:8000/', timeout=1); break\n except OSError: time.sleep(0.1)\nelse: raise SystemExit('the shop did not open')")
     pid = inside(shop, "cat", "/run/shop.pid").strip()
     say(f"the shop is open, process {pid}")
 
-    say("load alone: " + inside(shop, "python", "/tmp/load.py", "50", "10", "99").strip())
+    disk = made("disk", "from-image", IMAGE, "--name", "customers-boot")["id"]
+    vx("disk", "wait", disk, timeout=300)
+    customers = made("machine", "create", disk, "--name", "customers", "--cpus", "1", "--memory", "512M", "--net", f"eth0={live_net}", "--wait", "--",
+                     "sleep", "infinity")["id"]
+    vx("machine", "fs", "write", customers, "/tmp/load.py", data=LOAD.encode())
+    address = inside(shop, "python", "-c", "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('1.1.1.1', 9)); print(s.getsockname()[0])").strip()
+
+    def load(seconds, mira_at=999):
+        return json.loads(inside(customers, "python", "/tmp/load.py", "50", str(seconds), str(mira_at), address))
+
+    return shop, pid, load, copy_net
+
+
+def main():
+    shop, pid, load, copy_net = open_shop()
+    say(f"load alone: {load(10)}")
     result = {}
-    side = threading.Thread(target=lambda: result.update(json.loads(inside(shop, "python", "/tmp/load.py", "50", "25", "8"))))
+    side = threading.Thread(target=lambda: result.update(load(25, 8)))
     side.start()
     there = stop_in_a_copy(shop, pid, WHERE, "customer == 'mira'", "stopped", copy_net)
     say(f"the copy stands at the line: {there}")
@@ -121,10 +138,15 @@ def main():
           at["at"]["line"] == LINE and at["values"]["discount"] == "Decimal('15')" and sql(again, count) == "0", at["values"]["discount"])
 
 
-try:
-    main()
-except Exception:
-    traceback.print_exc()
-    failed.append("it broke off")
-print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
-sys.exit(bool(failed))
+def run(what):
+    try:
+        what()
+    except Exception:
+        traceback.print_exc()
+        failed.append("it broke off")
+    print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
+    sys.exit(bool(failed))
+
+
+if __name__ == "__main__":
+    run(main)
