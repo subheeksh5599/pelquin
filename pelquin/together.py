@@ -1,15 +1,20 @@
 """Copies several live machines as they were at one moment, with the connections between them still open.
 
 One moment. Each machine is captured by virtax at an instant of its own, so the captures alone would not fit together: a
-machine captured later could remember an answer that the other, captured earlier, has not given yet. So every machine is
-paused first, all captures are taken, and only then does any of them go on:
+machine captured later could remember an answer that the other, captured earlier, has not given yet. So every machine but
+the last is paused first, and goes on only when all captures were taken:
 
-    pause A, pause B      both stand still; `vx machine pause --wait` returns once the processors have stopped
-    capture A, capture B  neither can send, receive or work anything out in between
-    resume A, resume B    only once both captures were *taken*
+    pause A               it stands still; `vx machine pause --wait` returns once its processors have stopped
+    capture A, capture B  A as it stands, B at some instant while A stands still
+    resume A              only once both captures were *taken*
 
-What A received from B was sent before B stood still, so B's copy remembers sending it; and the other way round. A packet
-that was on its way is in neither copy, which is what a lost packet is, and TCP sends it again.
+What B's copy received from A was sent before A stood still, so A's copy remembers sending it. What A's copy received from B
+was received before A stood still, and so was sent before B's instant, and B's copy remembers sending it. With more machines
+the same holds for every two of them. A packet that was on its way is in neither copy, which is what a lost packet is, and
+TCP sends it again.
+
+One machine is left running because it costs less: virtax lets a running machine go on as soon as its memory is marked, but
+a paused one can only be resumed after what the capture writes to the server's disk.
 
 The wait for "taken" is needed. `vx machine capture` answers when the cluster has agreed on the capture, not when it is
 taken, and virtax's worker carries out a resume that reached it in the same round before the capture. The frozen disk in
@@ -73,10 +78,12 @@ def prepare(machines, name):
     return points
 
 
-def capture_together(machines, name, paused=lambda: None):
-    """Points of all machines, taken while none of them ran, and how long they stood still."""
+def capture_together(machines, name, paused=lambda: None, running=1):
+    """Points of all machines that fit together, and how long the paused ones stood still. The last `running` machines are
+    not paused: 1, or 0 to pause them all."""
     points, steps = [], {}
-    guard = subprocess.Popen([sys.executable, "-c", GUARD, str(HELD_AT_MOST + 2), *machines],
+    still = machines[:len(machines) - running]
+    guard = subprocess.Popen([sys.executable, "-c", GUARD, str(HELD_AT_MOST + 2), *still],
                              stdin=subprocess.PIPE, start_new_session=True)
     begun = time.perf_counter()
 
@@ -85,7 +92,7 @@ def capture_together(machines, name, paused=lambda: None):
 
     try:
         try:
-            each(lambda m: vx("machine", "pause", m, "--wait"), machines)
+            each(lambda m: vx("machine", "pause", m, "--wait"), still)
             step("paused_ms")
             paused()
             asked = each(capture, machines, [f"{name}-{i}" for i in range(len(machines))])
@@ -98,7 +105,7 @@ def capture_together(machines, name, paused=lambda: None):
                 raise Failed(f"the captures were not taken within {HELD_AT_MOST} s, so the live machines went on") from None
             step("taken_ms")
         finally:
-            each(lambda m: vx("machine", "resume", m, "--wait"), machines)
+            each(lambda m: vx("machine", "resume", m, "--wait"), still)
             step("going_on_ms")
             guard.stdin.write(b"d")
             guard.stdin.close()

@@ -294,7 +294,7 @@ def one_after_the_other(live):
         together.remove(copies, points)
 
 
-def only_held(live, n):
+def only_held(live, n, running):
     """Pause, capture and go on, under load and without copies: what that alone costs the live requests."""
     before = together.prepare(live.pair, f"held{n}")
     load = {}
@@ -302,7 +302,7 @@ def only_held(live, n):
     side.start()
     time.sleep(2)
     at = time.time()
-    points, steps = together.capture_together(live.pair, f"held{n}")
+    points, steps = together.capture_together(live.pair, f"held{n}", running=running)
     side.join()
     together.drop_points(points + before)
     return {"held": steps, "slowest_ms": load["slowest_ms"], "middle_ms": load["middle_ms"], "wrong": load["wrong_count"],
@@ -310,7 +310,7 @@ def only_held(live, n):
 
 
 def killed_while_holding(live):
-    """The program that holds the machines is killed. How long until they run again?"""
+    """The program that holds the shop is killed. How long until they run again?"""
     script = (f"import os, signal, sys; sys.path.insert(0, {ROOT!r}); from pelquin import together; "
               f"together.capture_together({live.pair!r}, 'killed', lambda: os.kill(os.getpid(), signal.SIGKILL))")
     died = subprocess.run([sys.executable, "-c", script], stdin=subprocess.DEVNULL).returncode
@@ -343,8 +343,13 @@ def main():
         except Exception:
             check(what, False, traceback.format_exc()[-900:])
 
-    for n in range(1, 4):
-        say(f"held without copies, {n} of 3: {only_held(live, n)}")
+    for n in range(1, 11):  # in turn, so that both ways meet the same computer in the same mood
+        running = n % 2
+        say(f"held without copies, {'the shop alone' if running else 'both'} paused: {only_held(live, n, running)}")
+    if os.environ.get("CI"):
+        log = subprocess.run("sudo journalctl -u virtax-worker --no-pager -o short-precise --since -12s | grep -vE 'network::|sizes' | cut -c8-22,150-520",
+                             shell=True, capture_output=True, text=True).stdout
+        print("worker's log of the last two\n" + log, flush=True)
 
     results = []
     for n in range(1, ROUNDS + 1):
