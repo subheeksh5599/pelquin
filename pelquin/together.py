@@ -106,6 +106,7 @@ def capture_together(machines, name, paused=lambda: None):
 def start_copies(points, name, network):
     """A machine from each point, on the copies' own network and with no way out."""
     def one(point, i):
+        vx("point", "wait", point)
         disks = made("point", "get", point)["disks"]
         boot = made("disk", "copy", next(d["disk"] for d in disks if d["name"] == "boot"), "--name", f"{name}-{i}-boot")["id"]
         vx("disk", "wait", boot)

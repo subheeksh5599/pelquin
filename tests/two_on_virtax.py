@@ -268,7 +268,8 @@ def one_after_the_other(live):
     points = [together.capture(m, f"apart{i}") for i, m in enumerate(live.pair)]
     copies = together.start_copies(points, "apart", live.copies)
     try:
-        return fits(*copies)
+        right, seen = fits(*copies)
+        return not right, f"sent, received, answered {seen}"
     finally:
         together.remove(copies, points)
 
@@ -300,9 +301,12 @@ def main():
     check("a live machine's own mark is heard by the other two, so listening works",
           all(any("PELQUIN-LIVE" in k for k in heard[m]) for m in live.pair), list(heard.values()))
     say("load without a breakpoint: " + inside(live.client, "python", "/tmp/load.py", live.old[0], "50", "8", "99").strip())
-    right, seen = one_after_the_other(live)
-    check("captured one after the other, without a pause, the copies do not fit", not right, f"sent, received, answered {seen}")
-    check("the machines go on when the program that holds them is killed", *killed_while_holding(live))
+    for what, control in (("captured one after the other, without a pause, the copies do not fit", one_after_the_other),
+                          ("the machines go on when the program that holds them is killed", killed_while_holding)):
+        try:
+            check(what, *control(live))
+        except Exception:
+            check(what, False, traceback.format_exc()[-900:])
 
     results = []
     for n in range(1, ROUNDS + 1):
