@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Pelquin</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #e3eadf; }
+      #root { position: absolute; inset: 0; }
+      #film { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+      .fonts, .photo { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; }
+      .g { font-family: "League Gothic", sans-serif; } .m { font-family: "IBM Plex Mono", monospace; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="113.89" data-width="1920" data-height="1080">
+      <div class="fonts" data-layout-ignore><span class="g">PELQUIN</span><span class="m">a</span><span class="m" style="font-weight: 500">a</span><span class="m" style="font-weight: 600">a</span></div>
+      <img id="stop" class="photo" src="stop.png" alt="" data-layout-ignore /><img id="step" class="photo" src="step.png" alt="" data-layout-ignore />
+      <canvas id="film" width="1920" height="1080"></canvas>
+      <audio id="voice" src="voice.m4a" data-start="0" data-duration="113.89" data-track-index="2" data-volume="1.18"></audio>
+    </div>
+    <script src="timing.js"></script>
+    <script src="film.js"></script>
+    <script>
+      const clock = { t: 0 }, tl = gsap.timeline({ paused: true });
+      tl.to(clock, { t: 113.89, duration: 113.89, ease: "none", onUpdate: () => draw(clock.t) }, 0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+      draw(0);
+      document.fonts.ready.then(() => draw(clock.t));
+    </script>
+  </body>
+</html>

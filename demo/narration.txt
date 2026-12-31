@@ -1,13 +1,32 @@
 What the voice says in pelquin.mp4, and at which second. The voice is Kyutai TTS 1.6B, run on a Mac.
 
-  0.6  Pelquin puts a breakpoint in your live server. It stops in a copy, and the live one goes on.
- 12.2  One customer, Mira, can't check out. The cause is in the live data.
- 17.6  Pelquin sets a breakpoint in the running shop, only for Mira. Nothing is restarted.
- 25.0  Her request reaches it. Virtax copies the shop and its database at one moment.
- 31.4  This is the copy. Her discount is fifteen. It should be zero point one five.
- 38.4  So we try three fixes at once, each in copies of its own.
- 44.4  Zero point one five gives the right total.
- 55.2  Step back, and both machines return, database included.
- 67.8  The order now works in the copy.
- 78.5  The live shop gave Mira its own answer, and has no order of hers.
- 86.2  Two machines were copied together a hundred times, and every copy was right. No live request failed, but some waited, for up to two point four seconds.
+   0.7  This shop is live, and people are buying. But for one customer, Mira, checkout fails.
+   6.5  The reason sits somewhere in the live data, so it won't show up on my laptop.
+  11.7  So I put a breakpoint in the running shop. Only Mira can trip it, and nothing is restarted.
+  18.5  Here she comes. virtax pauses the shop and its database, captures both, and lets them go.
+  24.3  The live shop answers her, as it always did. And this is a copy, still standing inside her order.
+  31.8  This is Pelquin. A breakpoint for a live server, that stops in a copy.
+  37.4  Her discount is stored as fifteen. It should be zero point one five.
+  43.0  I try three fixes at once, each in copies of its own. One gives the right total. One fails again. One forgets her discount.
+  51.5  One step, and the total is right. A step back, and the program and the database both go back.
+  57.4  Then the order goes through, in the copy. The live database never hears of it.
+  63.2  Copying two machines is the hard part. Capture one after the other, and the shop can remember an answer that its database has not given yet.
+  71.4  So both stand still for a moment. A message on its way is lost, and simply gets sent again.
+  79.3  And the connection between them is still open, in the copies.
+  84.7  I did that a hundred times, under load. Every copy was right. And of seventy-two thousand live requests, none failed.
+  92.6  Waiting is the weak spot. On one computer, everyone was served within half a second. On others, somebody waited up to two point four.
+ 102.4  It works in the terminal, and in VS Code.
+ 108.0  Pelquin. Stop the request, and keep the shop open.
+
+Where the pictures come from:
+
+- The code is shop/app.py, lines 15 to 23. The values, the three fixes, "4 copies, 10.2 s", the returned order, the open
+  connection and the empty count in the live database are from the session in pelquin.cast, recorded on virtax. The command
+  has the name it has today.
+- The dots, the two machines and the arrows are drawings. They explain, and measure nothing.
+- The hundred bars are the hundred rounds of tests/two_on_virtax.py, in five runs on 31 December 2026, in their order. All five
+  were made with Pelquin as it was before version 0.9.
+- VS Code is a real window that tests/test_window.py drives, with the shop in Docker in the place of the copy.
+  tests/window_on_virtax.py does the same with real copies.
+
+film/ is the source. The video was made from it with HyperFrames: npx hyperframes render demo/film -o OUT.mp4
