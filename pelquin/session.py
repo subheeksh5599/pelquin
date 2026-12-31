@@ -3,6 +3,8 @@
 Before each step virtax captures the copy, memory and disks at one instant. A step back starts a new machine from the
 latest of those points and goes on there, so the program, its files and its database are all as they were.
 """
+import time
+
 from .live import Failed, capture, copy, inside, pelquin, vx
 
 STEPS = ("over", "into", "out", "run")
@@ -15,16 +17,28 @@ RESUMED = "dmesg | grep -c 'virtax_guest: resumed' || true"
 UNTIL_RESUMED = f"""for i in $(seq 200); do [ "$({RESUMED})" -gt "$1" ] && exit 0; sleep 0.05; done; echo no"""
 
 
+def once_it_runs(work, *words):
+    """virtax refuses a command while the machine is paused for a capture. Nothing was run then, so it is asked again."""
+    end = time.monotonic() + 20
+    while True:
+        try:
+            return work(*words)
+        except Failed as refused:
+            if "cannot do this in the phase it is in" not in str(refused) or time.monotonic() > end:
+                raise
+        time.sleep(0.05)
+
+
 def capture_now(machine, name):
     """Captures a machine and comes back once that has happened, which is before the point is in the pool.
 
     `vx machine capture` answers when the capture is agreed, not when it is done. The machine's own kernel log says
     when it went on after it.
     """
-    before = inside(machine, "sh", "-c", RESUMED).strip()
+    before = once_it_runs(inside, machine, "sh", "-c", RESUMED).strip()
     point = capture(machine, name)
     try:
-        if inside(machine, "sh", "-c", UNTIL_RESUMED, "sh", before).strip():
+        if once_it_runs(inside, machine, "sh", "-c", UNTIL_RESUMED, "sh", before).strip():
             vx("point", "wait", point)
     except Exception:
         vx("point", "remove", point)
@@ -49,7 +63,7 @@ class Session:
         self.finished = False
 
     def ask(self, *words):
-        return pelquin(self.machine, self.pid, *words)
+        return once_it_runs(pelquin, self.machine, self.pid, *words)
 
     def view(self):
         return self.ask("view")
