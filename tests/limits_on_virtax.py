@@ -76,7 +76,8 @@ def another_database(live, pid):
         session.fake("charge", "200")
         end = session.step("out").get("outcome")
         check("the transaction ends over the same connection, and the payment is faked", end == {"returned": repr(f"runs {before + 1}, paid 200")}, end)
-        check("the copied Redis has it", runs(copied) == before + 1, f"{before} -> {runs(copied)}")
+        after = runs(copied)  # the program's function has ended, so its loop goes on in the copy and may have added more by now
+        check("the copied Redis has it", after > before, f"{before} -> {after}")
         session.back()
         check("a step back takes it out of Redis again", runs(session.here[1]) == before)
         now = runs(live.database)
