@@ -3,7 +3,6 @@
 There is no virtax here. Each stopped request is let go after HOLD seconds, which stands in for the time a capture takes.
 """
 import json
-import subprocess
 import sys
 import threading
 import time

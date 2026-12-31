@@ -67,8 +67,9 @@ class DockerShop:
 
 
 class Editor:
-    def __init__(self):
-        self.p = subprocess.Popen([sys.executable, os.path.realpath(__file__), "--adapter"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def __init__(self, *adapter):
+        adapter = adapter or (sys.executable, os.path.realpath(__file__), "--adapter")
+        self.p = subprocess.Popen(adapter, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.seq, self.answers, self.events, self.output = 0, queue.Queue(), queue.Queue(), []
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -106,9 +107,9 @@ class Editor:
         assert m["event"] == name, (m, self.output)
         return m["body"]
 
-    def begin(self, shop, *breakpoints, file=APP):
+    def begin(self, shop, *breakpoints, file=APP, pid=1, network="none"):
         offered = self.ok("initialize", adapterID="pelquin")
-        self.ok("attach", machine=shop, pid=1, network="none", pathMappings=[{"localRoot": os.path.join(ROOT, "shop"), "remoteRoot": "/srv/shop"}])
+        self.ok("attach", machine=shop, pid=pid, network=network, pathMappings=[{"localRoot": os.path.join(ROOT, "shop"), "remoteRoot": "/srv/shop"}])
         self.expect("initialized")
         set_ = self.ok("setBreakpoints", source={"path": file}, breakpoints=list(breakpoints))["breakpoints"]
         self.ok("configurationDone")

@@ -3,31 +3,15 @@
 Needs `vx` pointed at a cluster (ci/cluster.sh makes one) and ends in PASS or FAIL.
 """
 import json
-import os
 import sys
 import threading
-import time
 import traceback
 
-HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
-from pelquin.live import copy, capture, inside, made, pelquin, put_in, stop_in_a_copy, vx  # noqa: E402
+from shop_on_virtax import APP, IMAGE, check, failed, line_of, open_shop as open_the_shop, say, sql
+from pelquin.live import copy, capture, inside, made, pelquin, stop_in_a_copy, vx  # noqa: F401
 
-IMAGE = "docker.io/library/python:3.14-slim"
-LINE = next(i for i, l in enumerate(open(f"{HERE}/../shop/app.py"), 1) if "total = price" in l)
-WHERE = f"/srv/shop/app.py:{LINE}"
-begun, failed = time.monotonic(), []
-
-
-def say(text):
-    print(f"[{time.monotonic() - begun:6.1f} s] {text}", flush=True)
-
-
-def check(what, right, seen=""):
-    say(f"{'ok  ' if right else 'FAIL'} {what}" + (f": {seen}" if seen != "" else ""))
-    if not right:
-        failed.append(what)
-
+LINE = line_of("total = price")
+WHERE = f"{APP}:{LINE}"
 
 # Runs in a machine of its own, because virtax sets the clocks of a captured machine back by the time it was held.
 # Requests at a steady pace, and at a given second one from mira, who has the wrong discount.
@@ -59,30 +43,10 @@ print(json.dumps({"requests": len(took), "wrong": len(wrong), "middle_ms": round
 '''
 
 
-def sql(machine, text):
-    return inside(machine, "psql", "-U", "postgres", "-h", "/run/postgresql", "shop", "-Atc", text).strip()
-
-
 def open_shop():
     """The live shop, a machine with its customers, and a network for copies."""
     live_net, copy_net = made("network", "create", "--name", "live")["id"], made("network", "create", "--name", "copies")["id"]
-    boot = made("disk", "from-image", IMAGE, "--name", "shop-boot")["id"]
-    vx("disk", "wait", boot, timeout=300)
-    say("image is there")
-    shop = made("machine", "create", boot, "--name", "shop", "--cpus", "2", "--memory", "1G", "--net", f"eth0={live_net}", "--wait", "--",
-                "sh", "-c", "while [ ! -e /srv/go ]; do sleep 0.2; done; exec sh /srv/shop/start.sh")["id"]
-    say("machine runs; installing PostgreSQL in it")
-    inside(shop, "sh", "-c", "(apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql "
-                             "&& pip install -q --root-user-action=ignore 'psycopg[binary]==3.*' && mkdir -p /srv/shop) > /tmp/setup.log 2>&1 || { tail -20 /tmp/setup.log >&2; exit 1; }")
-    for name in ("app.py", "schema.sql", "start.sh"):
-        with open(f"{HERE}/../shop/{name}", "rb") as f:
-            vx("machine", "fs", "write", shop, f"/srv/shop/{name}", data=f.read())
-    put_in(shop)
-    inside(shop, "touch", "/srv/go")
-    inside(shop, "python", "-c", "import time, urllib.request\nfor _ in range(300):\n try: urllib.request.urlopen('http://127.0.0.1:8000/', timeout=1); break\n except OSError: time.sleep(0.1)\nelse: raise SystemExit('the shop did not open')")
-    pid = inside(shop, "cat", "/run/shop.pid").strip()
-    say(f"the shop is open, process {pid}")
-
+    shop, pid = open_the_shop(live_net)
     disk = made("disk", "from-image", IMAGE, "--name", "customers-boot")["id"]
     vx("disk", "wait", disk, timeout=300)
     customers = made("machine", "create", disk, "--name", "customers", "--cpus", "1", "--memory", "512M", "--net", f"eth0={live_net}", "--wait", "--",

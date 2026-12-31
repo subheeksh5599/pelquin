@@ -18,10 +18,12 @@ else: raise SystemExit("the shop did not open")'
 }
 logs=$(mktemp -d)
 (one load) > "$logs/load" & load=$!
+PELQUIN_IMAGE="$image" python3 tests/test_dap.py > "$logs/editor" 2>&1 & editor=$!
 (one test_errors) > "$logs/errors" & errors=$!
 failed=0
 (one test_breakpoint) || failed=1
 wait $errors || failed=1
+wait $editor || failed=1
 wait $load || failed=1
-cat "$logs/errors" "$logs/load"; rm -r "$logs"
+cat "$logs/errors" "$logs/editor" "$logs/load"; rm -r "$logs"
 [ $failed = 0 ] && echo PASS || { echo FAIL; exit 1; }

@@ -45,15 +45,21 @@ class Virtax:
             if state["state"] != "held":
                 raise live.Failed(f"the copy does not stand at the line: {state}")
         except Exception:
-            self.remove(point, copied and Session(copied, self.pid, self.network, self.name))
+            self.remove(point, copied)
             raise
-        return session, lambda: self.remove(point, session)
+        return session, lambda: self.remove(point, copied, session)
 
     @staticmethod
-    def remove(point, session):
+    def remove(point, copied, session=None):
+        """Removes every copy, those of the steps back too: they hold the live system's data."""
+        from pelquin.session import remove_machine
         try:
-            if session:
-                session.close()
+            try:
+                if session:
+                    session.close()
+            finally:
+                if copied:
+                    remove_machine(copied)
         finally:
             try:
                 live.vx("point", "remove", point)
