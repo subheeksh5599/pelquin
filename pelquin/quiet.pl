@@ -6,12 +6,12 @@ use warnings;
 use Errno;
 use POSIX ();
 
-my ($NEW, $DELETE, $GET) = (36, 37, 38);
-my ($ROOT, $OURS) = (0xFFFFFFFF, 0x70650000);
-my ($KEPT, $PAST, $SLOW) = ($OURS + 1, $OURS + 2, 0x70660000);
-my ($CREATE, $CHANGE, $DUMP) = (0x500, 0x100, 0x300);
-my ($AF_INET, $AF_PACKET, $AF_NETLINK, $SOCK_DGRAM, $SOCK_RAW) = (2, 17, 16, 2, 3);
-my ($SOL_SOCKET, $PRIORITY) = (1, 12);
+my $TABLE = "pelquin\0";
+my ($RULES, $QUEUE) = (10 << 8, 3 << 8);
+my ($NEW_TABLE, $DELETE_TABLE, $NEW_CHAIN, $NEW_RULE) = ($RULES, $RULES + 2, $RULES + 3, $RULES + 6);
+my ($CREATE, $APPEND) = (0x400, 0x800);
+my ($OUTGOING_CARD, $MARK, $ACCEPT, $KEEP, $PAST, $AT_MOST) = (5, 3, 1, 3, 0x70656C71, 20000);
+my ($AF_INET, $AF_NETLINK, $SOCK_DGRAM, $SOCK_RAW, $SOL_SOCKET) = (2, 16, 2, 3, 1);
 $SIG{PIPE} = "IGNORE";
 
 sub slurp {
@@ -24,105 +24,82 @@ sub slurp {
 sub now { return (split / /, slurp("/proc/uptime"))[0] }    # in steps of 10 ms; Debian's smallest Perl has no better clock
 
 sub attribute {
-    my ($kind, $data) = @_;
+    my ($kind, @data) = @_;
+    my $data = join "", @data;
     return pack("S S", length($data) + 4, $kind) . $data . "\0" x (-length($data) % 4);
 }
 
+sub number { return attribute($_[0], pack("N", $_[1])) }
+
+sub one { my ($name, @data) = @_; return attribute(1, attribute(1, "$name\0"), attribute(2, @data)) }
+
+sub rule {
+    my ($says, $look_at, $value) = @_;
+    my $found = "";
+    $found = one("meta", number(1, 1), number(2, $look_at)) . one("cmp", number(1, 1), number(2, 0), attribute(3, attribute(1, pack("L", $value)))) if $look_at;
+    my $does = $says == $KEEP
+        ? one("target", attribute(1, "NFQUEUE\0"), number(2, 3), attribute(3, pack("S S S x2", 0, 1, 1)))
+        : one("immediate", number(1, 0), attribute(2, attribute(2, number(1, $says))));
+    return join "", attribute(1, $TABLE), attribute(2, $TABLE), attribute(4, $found, $does);
+}
+
+my ($rules, $queue);
+my $count = 0;
+
 sub ask {
-    my ($kind, $flags, $index, $body, $handle, $parent) = @_;
-    my $message = pack("C x3 l L L L", 0, $index, $handle // $OURS, $parent // $ROOT, 0) . ($body // "");
-    socket(my $s, $AF_NETLINK, $SOCK_RAW, 0) or die "netlink: $!\n";
-    send($s, pack("L S S L L", 16 + length($message), $kind, 5 | $flags, 1, 0) . $message, 0, pack("S S L L", $AF_NETLINK, 0, 0, 0))
-        or die "netlink: $!\n";
-    my @found;
+    my ($s, @messages) = @_;
+    my $out = "";
+    for (@messages) {
+        my ($kind, $flags, $family, $data) = @$_;
+        my $body = pack("C C n", $family, 0, $kind == 16 || $kind == 17 ? 10 : 0) . $data;
+        $out .= pack("L S S L L", 16 + length($body), $kind, 1 | $flags, ++$count, 0) . $body;
+    }
+    my $last = $count - ($messages[-1][0] == 17 ? 1 : 0);
+    send($s, $out, 0, pack("S S L L", $AF_NETLINK, 0, 0, 0)) or die "netlink: $!\n";
     while (1) {
         my $ready = "";
         vec($ready, fileno($s), 1) = 1;
         select($ready, undef, undef, 1) or die "the kernel does not answer\n";
         defined(recv($s, my $data, 65536, 0)) or die "netlink: $!\n";
         for (my $at = 0; $at < length($data);) {
-            my ($size, $what) = unpack("L S", substr($data, $at));
+            my ($size, $what, undef, $number) = unpack("L S S L", substr($data, $at));
             if ($what == 2) {
                 my $error = -unpack("l", substr($data, $at + 16));
                 if ($error) { $! = $error; die "$!\n" }
-                return @found;
+                return if $number == $last;
             }
-            return @found if $what == 3;
-            push @found, substr($data, $at + 16, $size - 16);
             $at += ($size + 3) & ~3;
         }
     }
 }
 
-sub queue {
-    my ($index, $at_parent) = @_;
-    for my $m (ask($GET, $DUMP, $index)) {
-        my (undef, $card, $handle, $parent) = unpack("C x3 l L L", $m);
-        next if $card != $index or $parent != ($at_parent // $ROOT);
-        my $waiting = 0;
-        for (my $at = 20; $at + 4 <= length($m);) {
-            my ($size, $what) = unpack("S S", substr($m, $at));
-            $waiting = unpack("L", substr($m, $at + 4 + 28)) if $what == 3 and $size >= 36;
-            my $next = ($size + 3) & ~3;
-            $at += $next > 4 ? $next : 4;
-        }
-        return ($handle, $waiting);
-    }
-    return (0, 0);
-}
-
-sub limit {
-    my ($rate, $burst) = @_;
-    my $settings = pack("C C S s S L x12 L L L", 0, 1, 0, -1, 0, $rate, 64 << 20, 0, 0);
-    return attribute(1, "tbf\0") . attribute(2, attribute(1, $settings) . attribute(6, pack("L", $burst)));
-}
-
-sub nudge {
-    my ($card, $size) = @_;
-    send($card->{wire}, $card->{own} x 2 . "\x88\xb5" . "\0" x $size, 0, pack("S n l S C C a8", $AF_PACKET, 0x88b5, $card->{index}, 0, 0, 6, $card->{own}));
-}
-
-sub card {
-    my ($name) = @_;
-    my $at = "/sys/class/net/$name";
-    socket(my $wire, $AF_PACKET, $SOCK_RAW, 0) or die "a raw socket: $!\n";
-    return {name => $name, index => slurp("$at/ifindex"), most => slurp("$at/mtu") + 100, wire => $wire, own => pack("H*", slurp("$at/address") =~ tr/://dr)};
-}
+sub change { ask($rules, [16, 0, 0, ""], (map { [$_->[0], $_->[1] | 4, 1, $_->[2]] } @_), [17, 0, 0, ""]) }
 
 sub keep {
-    my ($card) = @_;
-    ask($NEW, $CREATE, $card->{index}, attribute(1, "prio\0") . attribute(2, pack("l x16", 2)));
-    ask($NEW, $CREATE, $card->{index}, limit(6, $card->{most}), $SLOW, $KEPT);
-    for (1 .. 20) {
-        nudge($card, $card->{most} - 200);
-        return if (queue($card->{index}, $KEPT))[1];
-    }
-    die "the card does not keep its packets\n";
+    ask($queue, [$QUEUE + 2, 4, 0, attribute(1, pack("C C n", 1, 0, 0))]);
+    ask($queue, [$QUEUE + 2, 4, 0, attribute(2, pack("N C", 0, 1)) . number(3, $AT_MOST) . number(4, 4) . number(5, 4)]);
+    change([$NEW_TABLE, $CREATE, attribute(1, $TABLE) . number(2, 2)],
+        [$NEW_CHAIN, $CREATE, attribute(1, $TABLE) . attribute(3, $TABLE) . attribute(4, number(1, 4), number(2, 300)) . attribute(7, "filter\0")],
+        [$NEW_RULE, $CREATE | $APPEND, rule($ACCEPT, $MARK, $PAST)],
+        map { [$NEW_RULE, $CREATE | $APPEND, rule($KEEP, $OUTGOING_CARD, $_)] } @_);
 }
 
-sub drop { ask($DELETE, 0, $_[0]{index}) }
+sub release {
+    eval { ask($queue, [$QUEUE + 3, 4, 0, attribute(2, pack("N N", $ACCEPT, 0x7FFFFFFF))]); 1 } or $!{ENOENT} or die $@;
+}
 
 sub let_go {
-    my ($card) = @_;
-    ask($NEW, $CHANGE, $card->{index}, limit(1 << 30, 1 << 20), $SLOW, $KEPT);
-    nudge($card, 46);
+    change([$NEW_RULE, $CREATE, rule($ACCEPT)]);
+    release();
 }
 
-sub clear {
-    my ($card) = @_;
-    my $end = now() + 2;
-    while ((queue($card->{index}, $KEPT))[1] and now() < $end) {
-        nudge($card, 46);
-        select(undef, undef, undef, 0.01);
-    }
-    drop($card);
-}
+sub drop { change([$DELETE_TABLE, 0, attribute(1, $TABLE)]) }
 
 sub say_it { syswrite(STDOUT, "$_[0]\n") }
 
 sub generation { return slurp("/sys/kernel/virtax/restored") // "" }
 
-my ($log, $wire, $born, @cards, @kept);
+my ($log, $wire, $born, $kept, @cards);
 
 sub heard {
     my $found = 0;
@@ -161,12 +138,8 @@ sub keep_quiet {
     my ($seconds, $word, @others) = @_;
     my ($end, $captured) = (now() + $seconds, 0);
     my %waiting = map { (split /:/)[0] => 1 } @others;
-    for my $card (@cards) {
-        my ($handle) = queue($card->{index});
-        return say_it("no: $card->{name} has a queue of its own") if $handle and $handle != $OURS;
-        push @kept, $card;
-        keep($card);
-    }
+    keep(@cards);
+    $kept = 1;
     heard();
     say_it("quiet");
     while (%waiting or !$captured) {
@@ -193,21 +166,21 @@ my $child = fork();
 if ($child) { waitpid($child, 0); exit }
 POSIX::setsid();
 $born = generation();
-@cards = map { card(s{.*/}{}r) } grep { (slurp("$_/type") // 0) == 1 and hex(slurp("$_/flags")) & 1 } glob("/sys/class/net/*");
+@cards = map { slurp("$_/ifindex") } grep { (slurp("$_/type") // 0) == 1 and hex(slurp("$_/flags")) & 1 } glob("/sys/class/net/*");
 sysopen($log, "/dev/kmsg", 04000) or die "the kernel's log: $!\n";    # read only, and never wait for it
 sysseek($log, 0, 2);
 socket($wire, $AF_INET, $SOCK_DGRAM, 0) or die "a socket: $!\n";
 bind($wire, pack("S n x12", $AF_INET, 0)) or die "a port: $!\n";
-setsockopt($wire, $SOL_SOCKET, $PRIORITY, pack("L", $PAST)) or die "a priority: $!\n";
+setsockopt($wire, $SOL_SOCKET, 36, pack("L", $PAST)) or die "a mark: $!\n";
+socket($_, $AF_NETLINK, $SOCK_RAW, 12) or die "netlink: $!\n" for $rules, $queue;
+setsockopt($queue, $SOL_SOCKET, 33, pack("l", 32 << 20));
 my @words = asked() or exit;
 POSIX::nice(-20);
 eval { keep_quiet($ARGV[0], @words); 1 } or do { chomp(my $why = $@); say_it("no: $why") };
-if (generation() ne $born) {
-    eval { drop($_) } for @kept;
-}
-else {
-    eval { let_go($_) } for @kept;
+if (generation() eq $born) {
+    eval { let_go() } if $kept;
     say_it("went on");
     select(undef, undef, undef, 0.5);
-    eval { clear($_) } for @kept;
+    eval { release() } if $kept;
 }
+eval { drop() } if $kept;
