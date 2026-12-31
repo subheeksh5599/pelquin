@@ -14,9 +14,9 @@
 
 Pelquin is a debugger for live systems. When a request reaches the line you chose, **virtax copies the whole running system**: the app, its database and the open connections between them. Your users go on. You get the copy, standing at that line, with a real debugger attached. Step, step back, or try three fixes at once on the real data. The live server is never the one that stops for you.
 
-### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50) · ▶ [See it run, 1:39](demo/session.mp4)
+### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50) · ▶ [See it run, 1:57](demo/session.mp4)
 
-The demo explains Pelquin with animation. "See it run" is the real session on virtax, with the shop and its database on two machines, at its real speed and with nothing cut. It was recorded before version 0.9, so it types `python3 -m pelquin.terminal` where you now type `pelquin debug`.
+The demo explains Pelquin with animation. "See it run" is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. It plays at its real speed, and only VS Code's start is left out.
 
 **[ See it in one command ↓ ](#-see-it-in-one-command)** · **[ Run it locally ↓ ](#run-it-locally)** · **[ Install ↓ ](#install)** · **[ Architecture ↓ ](#architecture)** · **[ Proof ↓ ](#whats-real-the-status-table)**
 
@@ -140,10 +140,10 @@ A request is there. Copying the machine; the live request goes on.
 
 Her discount was stored as 15, and it should be 0.15. The database refuses the negative total. `try` ran each fix on her real data, in a copy of its own: one gives the right total, one fails again, one forgets her discount. You know which fix is right **before you have changed a line of code**, and the live shop kept selling the whole time.
 
-The [longer session in the video](demo/session.mp4), with the shop and its database on two machines, plays in your own terminal too:
+The [terminal session in the video](demo/session.mp4), with the shop and its database on two machines, plays in your own terminal too:
 
 ```sh
-python3 demo/play.py demo/pelquin.cast
+python3 demo/play.py demo/session.cast
 ```
 
 [Where each picture in the video comes from](demo/narration.txt).
