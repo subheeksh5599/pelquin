@@ -1,0 +1,19 @@
+# Test 1 on a real virtax cluster of one, made from nothing on one of GitHub's machines. Started by hand only.
+name: on virtax
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: virtax
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: ci/cluster.sh
+      - run: . ~/virtax.env && python3 tests/on_virtax.py
+      - if: failure()
+        run: |
+          . ~/virtax.env 2> /dev/null && { vx machine list; vx point list; vx cluster pool; } || true
+          sudo journalctl -u virtax-worker -u virtax-control --no-pager -o short-precise | tail -80

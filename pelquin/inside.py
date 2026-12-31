@@ -1,24 +1,30 @@
 """The part of Pelquin that runs inside the program being debugged.
 
-It sets one breakpoint with sys.monitoring. When a request reaches it, only that request's thread waits, and somebody
-outside decides what this process is: the original ("release", and the request goes on as if nothing had been) or a copy
-("hold", and the thread stays at the line to be debugged). Without an answer it goes on by itself, so a live server is
-never left standing.
+It sets one breakpoint with sys.monitoring. When a request reaches it, only that request's thread waits until virtax has
+captured the machine. Then this process is one of two things. In the original the request goes on as if nothing had been.
+In a copy the thread stays at the line to be debugged. virtax's guest module says which: it writes "resumed" to the
+kernel's log of a machine that was captured, and "carried" to the log of a copy. Outside virtax somebody has to say it, with
+"release" or "hold". Without an answer the request goes on by itself, so a live server is never left standing.
 """
 import gc
 import json
 import os
 import queue
+import re
+import select
 import socket
 import sys
 import sysconfig
 import threading
+import time
 import types
 
 TOOL = sys.monitoring.DEBUGGER_ID
 EVENTS = sys.monitoring.events
 DECIDE_WITHIN = 10.0  # seconds a live request may wait for "release" before it goes on by itself
 LIBRARIES = tuple({os.path.realpath(sysconfig.get_path(p)) + os.sep for p in ("stdlib", "platstdlib", "purelib")})
+COPIED = "/sys/kernel/virtax/restored"  # changes when a machine is started from a point
+SAID = re.compile(rb"virtax[^;]*: (resumed|carried) \d+:")
 OWN = os.path.dirname(os.path.realpath(__file__)) + os.sep
 
 
@@ -57,6 +63,14 @@ def above(frame):
         yield frame
 
 
+def generation():
+    try:
+        with open(COPIED) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
 class Debugger:
     def __init__(self):
         self.lock = threading.Lock()
@@ -69,6 +83,7 @@ class Debugger:
         self.note = None
         self.last = None             # the frame whose end is the end of the request
         self.mode = self.anchor = None
+        self.born = None             # what virtax said this machine was when the request stopped
         self.answer = None           # where the answer to a running step goes
         self.reached = threading.Event()
 
@@ -153,8 +168,38 @@ class Debugger:
             self.state, self.thread, self.frame = "waiting", threading.get_ident(), frame
             mine = [f for f in (frame, *above(frame)) if is_program(f) and f.f_code.co_name != "<module>"]
             self.last = mine[-1] if mine else frame
+        self.listen_to_virtax()
         self.reached.set()
         self.stand(frame)
+
+    def listen_to_virtax(self):
+        self.born = generation()
+        if self.born is None:
+            return
+        try:
+            log = os.open("/dev/kmsg", os.O_RDONLY | os.O_NONBLOCK)
+            os.lseek(log, 0, os.SEEK_END)
+        except OSError as error:
+            self.note = f"cannot read the kernel's log: {error}"
+            return
+        threading.Thread(target=self.hear, args=(log, self.asks), daemon=True, name="pelquin-hear").start()
+
+    def hear(self, log, asks):
+        """Waits for virtax to say what this machine is now, and passes it to the stopped thread."""
+        end = time.monotonic() + DECIDE_WITHIN
+        with open(log, "rb", buffering=0) as log:
+            while (left := end - time.monotonic()) > 0 and self.state == "waiting":
+                if not select.select([log], [], [], min(left, 0.5))[0]:
+                    continue
+                try:
+                    said = SAID.search(os.read(log.fileno(), 8192))
+                except BlockingIOError:
+                    continue
+                except BrokenPipeError:  # lines were lost; the next read goes on after them
+                    continue
+                if said:
+                    asks.put(("hold" if said[1] == b"carried" else "release", {}, queue.Queue()))
+                    return
 
     def stand(self, frame):
         """The stopped thread waits here and does what it is asked."""
@@ -166,6 +211,9 @@ class Debugger:
             try:
                 what, arguments, answer = self.asks.get(timeout=DECIDE_WITHIN if self.state == "waiting" else None)
             except queue.Empty:
+                if self.born is not None and generation() != self.born:
+                    self.state = "held"
+                    continue
                 self.clear()
                 self.note = "nobody decided in time, so the request went on"
                 return

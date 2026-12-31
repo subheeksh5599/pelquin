@@ -11,4 +11,5 @@ if [ ! -d "$data" ]; then
 else
   su postgres -c "$bin/pg_ctl -D $data -w -o '-c listen_addresses=' -l /tmp/postgres.log start" > /dev/null
 fi
+echo $$ > /run/shop.pid
 exec python /srv/shop/app.py

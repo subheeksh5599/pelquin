@@ -1,0 +1,70 @@
+"""The part that runs outside the machines: it has virtax copy a live machine while a request stands at the breakpoint.
+
+It drives virtax with its own command line, `vx`, which must be on the PATH and pointed at a cluster.
+"""
+import json
+import os
+import subprocess
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+class Failed(Exception):
+    pass
+
+
+def vx(*words, data=None, timeout=180):
+    r = subprocess.run(["vx", *words], input=data, stdin=None if data is not None else subprocess.DEVNULL,
+                       capture_output=True, timeout=timeout)
+    if r.returncode:
+        raise Failed(f"vx {' '.join(words[:3])}: {(r.stderr or r.stdout).decode(errors='replace').strip()}")
+    return r.stdout.decode(errors="replace")
+
+
+def made(*words):
+    return json.loads(vx(*words, "--json"))
+
+
+def inside(machine, *command):
+    return vx("machine", "exec", machine, "--", *command)
+
+
+def put_in(machine):
+    """Pelquin's files, into a machine that does not have them."""
+    inside(machine, "mkdir", "-p", "/srv/pelquin")
+    for name in ("__init__.py", "__main__.py", "inside.py"):
+        with open(os.path.join(HERE, name), "rb") as f:
+            vx("machine", "fs", "write", machine, f"/srv/pelquin/{name}", data=f.read())
+
+
+def pelquin(machine, pid, *words):
+    return json.loads(inside(machine, "sh", "-c", 'cd /srv && exec python -m pelquin "$@"', "pelquin", str(pid), *map(str, words)))
+
+
+def capture(machine, name):
+    return made("machine", "capture", machine, "--name", name)["id"]
+
+
+def copy(point, name, network):
+    """A machine started from a point, on a network of its own and with no way out."""
+    vx("point", "wait", point)
+    disk = next(d["disk"] for d in made("point", "get", point)["disks"] if d["name"] == "boot")
+    boot = made("disk", "copy", disk, "--name", f"{name}-boot")["id"]
+    vx("disk", "wait", boot)
+    return made("machine", "create", boot, "--point", point, "--name", name, "--net", f"eth0={network}",
+                "--egress", "eth0=none", "--wait")["id"]
+
+
+def stop_in_a_copy(machine, pid, where, condition, name, network, wait=60):
+    """Sets the breakpoint, waits for a request to reach it, and returns the copy that stands there."""
+    pelquin(machine, pid, "break", where, *(["--if", condition] if condition else []))
+    pelquin(machine, pid, "wait", "--timeout", wait)
+    asked = time.perf_counter()
+    point = capture(machine, name)
+    took = time.perf_counter() - asked
+    there = copy(point, name, network)
+    state = pelquin(there, pid, "status")
+    if state["state"] != "held":
+        raise Failed(f"the copy does not stand at the line: {state}")
+    return {"machine": there, "point": point, "capture_asked_s": round(took, 3), "copy_ready_s": round(time.perf_counter() - asked, 3)}
