@@ -2,6 +2,7 @@
 
 Every character is what the programs wrote, at the time they wrote it. The commands are typed by this script.
 """
+import faulthandler
 import json
 import os
 import pty
@@ -49,6 +50,7 @@ class Cast:
 
 
 def main():
+    faulthandler.dump_traceback_later(300, exit=True)  # say where it is stuck instead of using up the time of a CI job
     live = made("network", "create", "--name", "live")["id"]
     shop, pid = open_shop(live)
     vx("machine", "fs", "write", shop, "/order.py", data=ORDER.encode())
@@ -62,10 +64,10 @@ def main():
     cast.prompt(debug)
     side = threading.Thread(target=lambda: once_armed(shop, pid, lambda: (time.sleep(2), subprocess.run(BUY + " > mira.txt", shell=True, stdin=subprocess.DEVNULL))))
     side.start()
-    child, screen = pty.fork()
-    if child == 0:
-        os.execvp("bash", ["bash", "-c", debug])
-    todo, seen, end = list(TYPED), "", time.monotonic() + 240
+    screen, inner = pty.openpty()
+    program = subprocess.Popen(["bash", "-c", debug], stdin=inner, stdout=inner, stderr=inner, start_new_session=True)
+    os.close(inner)
+    todo, seen, end = list(TYPED), "", time.monotonic() + 150
     while time.monotonic() < end:
         if select.select([screen], [], [], 0.2)[0]:
             try:
@@ -83,10 +85,15 @@ def main():
             for c in todo.pop(0):
                 os.write(screen, c.encode())
                 time.sleep(0.04)
-                cast.out(os.read(screen, 100).decode())
+                if select.select([screen], [], [], 2)[0]:
+                    cast.out(os.read(screen, 100).decode())
             os.write(screen, b"\n")
-    os.waitpid(child, 0)
-    side.join()
+    say(f"the session ended, {len(todo)} lines not typed; the last it showed: {seen[-200:]!r}")
+    try:
+        program.wait(60)
+    except subprocess.TimeoutExpired:
+        program.terminate()
+    side.join(60)
     cast.out("\x1b[2m# What the live shop told her meanwhile, and what is in its database:\x1b[0m\n")
     cast.command("cat mira.txt")
     cast.command(COUNT)
