@@ -14,7 +14,9 @@
 
 Pelquin is a debugger for live systems. When a request reaches the line you chose, **virtax copies the whole running system**: the app, its database and the open connections between them. Your users go on. You get the copy, standing at that line, with a real debugger attached. Step, step back, or try three fixes at once on the real data. The live server is never the one that stops for you.
 
-### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50)
+### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50) · ▶ [See it run, 1:39](demo/session.mp4)
+
+The demo explains Pelquin with animation. "See it run" is the real session on virtax, with the shop and its database on two machines, at its real speed and with nothing cut. It was recorded before version 0.9, so it types `python3 -m pelquin.terminal` where you now type `pelquin debug`.
 
 **[ See it in one command ↓ ](#-see-it-in-one-command)** · **[ Run it locally ↓ ](#run-it-locally)** · **[ Install ↓ ](#install)** · **[ Architecture ↓ ](#architecture)** · **[ Proof ↓ ](#whats-real-the-status-table)**
 
@@ -45,8 +47,26 @@ The copy is the product: **break → capture → copy → debug → throw away.*
 
 ---
 
+## Speed
+
+The goal is that no live request takes half a second. On GitHub's small machines (2 processors) Pelquin reaches it in some runs and misses it in others:
+
+| Slowest live request | While the breakpoint is set | From the breakpoint on |
+|---|---|---|
+| Shop and database on two machines, **best run** | not measured apart | **363 ms**, 20 of 20 rounds under half a second |
+| The same, version 0.9 | not measured apart | **1011 ms**, 1 of 20 rounds under half a second |
+| The same, **worst run**, an older version | not measured apart | **2382 ms** |
+| Shop and database on one machine, 3 rounds | 473 to 544 ms | 465 to 512 ms |
+| gunicorn, three processes, 4 rounds | 807 to **1724 ms** | 211 to 251 ms |
+| uvicorn, one event loop, 2 rounds | 327 to 360 ms | 195 to 241 ms |
+
+No live request failed in any of these runs. Most of the wait is not the capture itself: GitHub's machines are virtual machines, where virtax leaves a machine slow for a while after a capture, and its source says that a physical server does not have this. Pelquin has not been measured on one yet. [All numbers](docs/measured.md).
+
+---
+
 ## Table of contents
 
+- [Speed](#speed)
 - [See it in one command](#-see-it-in-one-command)
 - [The problem Pelquin solves](#the-problem-pelquin-solves)
 - [Why virtax?](#why-virtax)
@@ -109,7 +129,7 @@ A request is there. Copying the machine; the live request goes on.
 
 Her discount was stored as 15, and it should be 0.15. The database refuses the negative total. `try` ran each fix on her real data, in a copy of its own: one gives the right total, one fails again, one forgets her discount. You know which fix is right **before you have changed a line of code**, and the live shop kept selling the whole time.
 
-A longer session, with the shop and its database on two machines, was recorded as it ran. Play it in your own terminal:
+The [longer session in the video](demo/session.mp4), with the shop and its database on two machines, plays in your own terminal too:
 
 ```sh
 python3 demo/play.py demo/pelquin.cast
@@ -345,7 +365,7 @@ python -m pelquin 1 step run
 
 ### Before you use it on a real server
 
-- **Live requests are held for a moment, never dropped.** They wait while virtax captures the machine, first when you set the breakpoint and again when it is hit. In the six runs above, on GitHub's 2-processor machines, the longest wait was 2.4 seconds, and on the fastest of them 0.36. [All times](docs/measured.md).
+- **Live requests are held for a moment, never dropped.** They wait while virtax captures the machine, first when you set the breakpoint and again when it is hit. How long is under [Speed](#speed).
 - **The request can't get stuck.** If nothing captures the machine, it goes on by itself after 10 seconds, or 4 in an async server.
 - **A copy holds real customer data.** It has no way out to the internet, and Pelquin removes it when you leave. Give it the same care as the live system.
 - **Start on a test system.** Pelquin has been tested on the shop and the servers in this repository, and is new to everybody else's.
@@ -432,7 +452,7 @@ pelquin/
 ├── shop/                     # The small shop with PostgreSQL that Mira buys from
 ├── tests/                    # test_*.py run in Docker, *_on_virtax.py on a cluster
 ├── ci/cluster.sh             # Makes a virtax cluster of one on a GitHub machine
-├── demo/                     # The video, its source, and the recorded session
+├── demo/                     # The demo and its source, and the real session as a video and as text
 ├── docs/                     # What was measured, and every limit
 └── Dockerfile                # The shop's machine
 ```
