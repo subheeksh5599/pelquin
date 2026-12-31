@@ -60,6 +60,16 @@ def copy(point, name, network):
 def stop_in_a_copy(machine, pid, where, condition, name, network, wait=60):
     """Sets the breakpoint, waits for a request to reach it, and returns the copy that stands there."""
     pelquin(machine, pid, "break", where, *(["--if", condition] if condition else []))
+    return copy_when_stopped(machine, pid, name, network, wait)
+
+
+def stop_on_error(machine, pid, kind, name, network, wait=60):
+    """Waits for an error that has not stopped a request before, and returns the copy that stands at the line it hit."""
+    pelquin(machine, pid, "catch", *(["--type", kind] if kind else []))
+    return copy_when_stopped(machine, pid, name, network, wait)
+
+
+def copy_when_stopped(machine, pid, name, network, wait):
     pelquin(machine, pid, "wait", "--timeout", wait)
     asked = time.perf_counter()
     point = capture(machine, name)
