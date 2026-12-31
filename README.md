@@ -14,9 +14,9 @@
 
 Pelquin is a debugger for live systems. When a request reaches the line you chose, **virtax copies the whole running system**: the app, its database and the open connections between them. Your users go on. You get the copy, standing at that line, with a real debugger attached. Step, step back, or try three fixes at once on the real data. The live server is never the one that stops for you.
 
-### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50) · ▶ [See it run, 1:57](demo/session.mp4)
+### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50) · ▶ [See it run, 2:51](demo/session.mp4)
 
-The demo explains Pelquin with animation. "See it run" is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. It plays at its real speed, and only VS Code's start is left out.
+The demo explains Pelquin with animation. "See it run" opens with a minute of that animation. The rest is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. The recording plays at its real speed, and only VS Code's start is left out.
 
 **[ See it in one command ↓ ](#-see-it-in-one-command)** · **[ Run it locally ↓ ](#run-it-locally)** · **[ Install ↓ ](#install)** · **[ Architecture ↓ ](#architecture)** · **[ Proof ↓ ](#whats-real-the-status-table)**
 
