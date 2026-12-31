@@ -1,10 +1,15 @@
-# Test 1 on a real virtax cluster of one, made from nothing on one of GitHub's machines. Started by hand only.
+# A test on a real virtax cluster of one, made from nothing on one of GitHub's machines. Started by hand only.
 name: on virtax
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: The file in tests/ to run
+        default: on_virtax.py
 permissions:
   contents: read
 concurrency:
-  group: virtax
+  group: virtax-${{ github.ref }}
 jobs:
   test:
     runs-on: ubuntu-26.04
@@ -12,7 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: ci/cluster.sh
-      - run: . ~/virtax.env && python3 tests/on_virtax.py
+      - run: . ~/virtax.env && python3 "tests/$TEST"
+        env:
+          TEST: ${{ inputs.test }}
       - if: failure()
         run: |
           . ~/virtax.env 2> /dev/null && { vx machine list; vx point list; vx cluster pool; } || true

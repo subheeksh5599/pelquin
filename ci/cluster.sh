@@ -44,5 +44,9 @@ sed -i "s/ubuntu@192\.0\.2\.10/$USER@$ip/; s/192\.0\.2\.10/$ip/g; s/^outside = .
 ./virtax-install-linux-x86_64 up cluster.toml < /dev/null
 (umask 077; echo "export VIRTAX_API=$ip VIRTAX_API_KEY=$(cat .virtax-state/api-key)" > ~/virtax.env)
 . ~/virtax.env
+if sudo iptables -nL DOCKER-USER > /dev/null 2>&1; then  # Docker's firewall would keep the machines from the internet
+  sudo iptables -I DOCKER-USER -s 10.64.0.0/10 -j ACCEPT
+  sudo iptables -I DOCKER-USER -d 10.64.0.0/10 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+fi
 vx node list
 say "Ready"

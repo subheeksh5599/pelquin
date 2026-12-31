@@ -2,10 +2,11 @@
 # Everything that can be tested without virtax. Needs Docker, and leaves nothing behind but the image pelquin-shop:dev.
 set -e
 cd "$(dirname "$0")/.."
-docker build -q -t pelquin-shop:dev . > /dev/null
+image=${PELQUIN_IMAGE:-pelquin-shop:dev}
+docker build -q -t "$image" . > /dev/null
 one() {
   name=pelquin-test-$1-$$
-  docker run -d --rm --name "$name" --memory 1g --network none -v "$PWD/tests:/srv/tests:ro" -e PYTHONDONTWRITEBYTECODE=1 pelquin-shop:dev > /dev/null
+  docker run -d --rm --name "$name" --memory 1g --network none -v "$PWD/tests:/srv/tests:ro" -e PYTHONDONTWRITEBYTECODE=1 "$image" > /dev/null
   trap 'docker stop -t 1 "$name" > /dev/null' EXIT
   docker exec "$name" python -c '
 import time, urllib.request

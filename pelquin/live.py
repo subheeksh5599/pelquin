@@ -23,7 +23,8 @@ def vx(*words, data=None, timeout=180):
 
 
 def made(*words):
-    return json.loads(vx(*words, "--json"))
+    at = words.index("--") if "--" in words else len(words)  # what follows "--" is the machine's own command
+    return json.loads(vx(*words[:at], "--json", *words[at:]))
 
 
 def inside(machine, *command):
