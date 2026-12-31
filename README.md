@@ -55,7 +55,7 @@ The goal is that no live request takes half a second. On GitHub's small machines
 |---|---|---|
 | Shop and database on two machines, **best run** | not measured apart | **363 ms**, 20 of 20 rounds under half a second |
 | The same, version 0.9 | not measured apart | **1011 ms**, 1 of 20 rounds under half a second |
-| The same, **worst run**, an older version | not measured apart | **2382 ms** |
+| The same, **worst full run**, an older version | not measured apart | **2382 ms**. A run that broke off before it, out of memory, had up to 9.3 s |
 | Shop and database on one machine, 3 rounds | 473 to 544 ms | 465 to 512 ms |
 | gunicorn, three processes, 4 rounds | 807 to **1724 ms** | 211 to 251 ms |
 | uvicorn, one event loop, 2 rounds | 327 to 360 ms | 195 to 241 ms |
