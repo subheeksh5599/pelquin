@@ -63,7 +63,7 @@ def main():
     if "HTTP 500" not in cast.events[-1][2]:
         raise SystemExit(f"FAIL: her first order should fail with HTTP 500: {cast.events[-1][2]}")
     debug = f"""python3 -m pelquin.terminal $SHOP {two.WHERE} --if "customer == 'mira'" --with $DATABASE{"" if pid == "1" else f" --pid {pid}"}"""
-    cast.out("\x1b[2m# She tries again once the breakpoint is set, from another terminal:  " + BUY + " > mira.txt\x1b[0m\n")
+    cast.out("\x1b[2m# Once the breakpoint is set, she tries again from another terminal. Her answer goes to mira.txt.\x1b[0m\n")
     cast.prompt(debug)
     side = threading.Thread(target=lambda: once_armed(shop, pid, lambda: (time.sleep(2), subprocess.run(BUY + " > mira.txt", shell=True, stdin=subprocess.DEVNULL))))
     side.start()
