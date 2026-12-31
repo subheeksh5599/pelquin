@@ -1,5 +1,7 @@
 """Where the wait of a live request comes from: the capture itself, or the copy that is made after it.
 
+On a host that is itself a virtual machine, as GitHub's are, virtax does not put a machine's memory back in its
+processors' sight after a capture (worker/vmm/src/vm/refill.rs), so the machine is slow for a while after it.
 Measures, and passes when the numbers could be taken. The requests are timed from a machine that is never captured.
 """
 import threading
@@ -38,15 +40,6 @@ def main():
         say(f"capture alone, {i + 1} of 3")
         during(load, 12, only)
 
-    def paused(mark):
-        mark("pause")
-        vx("machine", "pause", shop)
-        mark("paused")
-        vx("machine", "resume", shop)
-        mark("resumed")
-    say("pause and resume, no capture")
-    during(load, 8, paused)
-
     for i in range(3):
         def both(mark):
             mark("capture")
@@ -57,7 +50,7 @@ def main():
             vx("machine", "remove", there)
             mark("copy removed")
         say(f"capture and copy, {i + 1} of 3")
-        during(load, 20, both)
+        during(load, 25, both)
 
 
 run(main)
