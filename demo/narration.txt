@@ -34,19 +34,30 @@ film/ is the source. The video was made from it with HyperFrames: npx hyperframe
 
 session.mp4
 
-The session in pelquin.cast, recorded on virtax on 31 December 2026 before version 0.9, at the speed it had and with nothing
-cut. The title, the closing page, the line of explanation at the bottom and the voice were added. "python3 -m pelquin.terminal"
-is called "pelquin debug" today. The hundred rounds that it names at the end are the ones in the bars of pelquin.mp4. The voice
-is the same, and says:
+The first 57.8 seconds are from pelquin.mp4: its seconds 0 to 37 and 63.2 to 84, with what the voice says there. The rest was
+recorded on virtax on 31 December 2026 by tests/record_demo.py, at the speed it had. Only VS Code's start is left out.
 
-  0.6  Pelquin puts a breakpoint in your live server. It stops in a copy, and the live one goes on.
- 12.2  One customer, Mira, can't check out. The cause is in the live data.
- 17.6  Pelquin sets a breakpoint in the running shop, only for Mira. Nothing is restarted.
- 25.0  Her request reaches it. Virtax copies the shop and its database at one moment.
- 31.4  This is the copy. Her discount is fifteen. It should be zero point one five.
- 38.4  So we try three fixes at once, each in copies of its own.
- 44.4  Zero point one five gives the right total.
- 55.2  Step back, and both machines return, database included.
- 67.8  The order now works in the copy.
- 78.5  The live shop gave Mira its own answer, and has no order of hers.
- 86.2  Two machines were copied together a hundred times, and every copy was right. No live request failed, but some waited, for up to two point four seconds.
+- The terminal is session.cast. The window is recording/window.mp4, a real VS Code on a screen without a monitor, on the same
+  live machines. tests/window.py presses its buttons, and waits 3.5 seconds before each, so that one can follow.
+- The strip about the other customers is recording/orders.jsonl: 20 orders a second, sent from a third machine that is never
+  captured. A bar is the slowest order of one second.
+- The title, the closing page, the line of explanation at the bottom and the voice were added. The 140 rounds on the closing page
+  are those of tests/two_on_virtax.py, in seven full runs.
+- video.py makes it. The voice is the same as in pelquin.mp4, and says after the animation:
+
+ 58.4  Now the real thing, recorded on virtax.
+ 62.1  This is a live shop, on virtax. Mira tries to buy a desk, and her checkout fails.
+ 68.0  So I set a breakpoint in the running shop, for Mira only. Nothing is restarted.
+ 74.8  She tries again. virtax copies the shop and its database at one moment.
+ 80.7  This is the copy, inside her request. Her discount is stored as fifteen. It should be zero point one five.
+ 87.8  Three fixes at once, each in its own copies. Zero point one five gives the right total.
+ 95.8  One step, and the total is right.
+ 99.1  One step back, and both machines return, database included.
+108.6  The order goes through, in the copy.
+115.3  The live shop gave her its own answer, and has no order of hers.
+122.1  The same in VS Code, with the same two live machines.
+125.8  Another order of hers stops here. I correct the discount, and take a step.
+138.1  A step back, and the total is gone again.
+147.9  And her order goes through, in the copy.
+154.0  Meanwhile, the other customers placed two thousand orders. None failed. The slowest took just under a second.
+161.4  In seven full test runs, Pelquin copied two machines together a hundred and forty times. Every copy was right.

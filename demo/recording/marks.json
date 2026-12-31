@@ -1,0 +1,77 @@
+{
+ "terminal_began": 1798721544.5600178,
+ "client_clock_ahead_s": -0.057,
+ "window": {
+  "began": 1798721603.164935,
+  "version": "1.151.1",
+  "steps": [
+   {
+    "name": "stopped",
+    "at": 1798721616.366,
+    "line": 18,
+    "shown": 18,
+    "values": {
+     "db": "<psycopg.Connection [INTRANS] (host=10.64.0.2 user=postgres database=shop) at 0x7f9d76eb23f0>",
+     "customer": "'mira'",
+     "product": "'desk'",
+     "discount": "Decimal('15')",
+     "price": "Decimal('220')"
+    }
+   },
+   {
+    "name": "step over",
+    "at": 1798721624.455,
+    "line": 19,
+    "shown": 19,
+    "values": {
+     "db": "<psycopg.Connection [INTRANS] (host=10.64.0.2 user=postgres database=shop) at 0x7f9d76eb23f0>",
+     "customer": "'mira'",
+     "product": "'desk'",
+     "discount": "Decimal('0.15')",
+     "price": "Decimal('220')",
+     "total": "Decimal('187.00')"
+    }
+   },
+   {
+    "name": "step back",
+    "at": 1798721629.273,
+    "line": 18,
+    "shown": 18,
+    "values": {
+     "db": "<psycopg.Connection [INTRANS] (host=10.64.0.2 user=postgres database=shop) at 0x7f9d76eb23f0>",
+     "customer": "'mira'",
+     "product": "'desk'",
+     "discount": "Decimal('0.15')",
+     "price": "Decimal('220')"
+    }
+   },
+   {
+    "name": "step over again",
+    "at": 1798721633.9,
+    "line": 19,
+    "shown": 19,
+    "values": {
+     "db": "<psycopg.Connection [INTRANS] (host=10.64.0.2 user=postgres database=shop) at 0x7f9d76eb23f0>",
+     "customer": "'mira'",
+     "product": "'desk'",
+     "discount": "Decimal('0.15')",
+     "price": "Decimal('220')",
+     "total": "Decimal('187.00')"
+    }
+   },
+   {
+    "name": "step out",
+    "at": 1798721639.045,
+    "line": 31,
+    "shown": 31,
+    "values": {
+     "self": "<__main__.Shop object at 0x7f9d76f9fc50>",
+     "asked": "{'customer': 'mira', 'product': 'desk'}",
+     "db": "<psycopg.Connection [INTRANS] (host=10.64.0.2 user=postgres database=shop) at 0x7f9d76eb23f0>",
+     "status": "200",
+     "answer": "{'order': 1429, 'total': '187.00'}"
+    }
+   }
+  ]
+ }
+}

@@ -18,11 +18,13 @@ jobs:
       - run: echo "BEGUN=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - run: ci/cluster.sh
-      - if: contains(inputs.test, 'window_on_virtax')
+      - if: contains(inputs.test, 'window_on_virtax') || contains(inputs.test, 'record_demo')
         run: |
           curl -fsSL 'https://update.code.visualstudio.com/latest/linux-x64/stable' | tar xz -C ~
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 > /dev/null
           echo "VSCODE=$HOME/VSCode-linux-x64/code" >> "$GITHUB_ENV"
+      - if: contains(inputs.test, 'record_demo')
+        run: sudo apt-get install -y -qq ffmpeg openbox x11-utils > /dev/null
       # Nothing begins too late to end within the 20 minutes. What was left out is said, and is not a failure.
       - run: |
           . ~/virtax.env; failed=0
@@ -35,6 +37,11 @@ jobs:
           exit $failed
         env:
           TEST: ${{ inputs.test }}
+      - if: always() && contains(inputs.test, 'record_demo')
+        uses: actions/upload-artifact@v4
+        with:
+          name: recording
+          path: /tmp/recording
       - if: always()
         run: sudo journalctl -u virtax-worker --no-pager -o short-precise | grep -iE 'captur|held|paused|took_ms' | tail -60 | cut -c1-900
       - if: failure()
