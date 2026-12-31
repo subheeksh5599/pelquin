@@ -4,7 +4,7 @@
 
 ### Put a breakpoint in your live server. It stops in a copy, and your users never notice.
 
-![status](https://img.shields.io/badge/status-design-orange)
+![status](https://img.shields.io/badge/status-being%20built-orange)
 ![runs on](https://img.shields.io/badge/runs%20on-virtax-blue)
 ![first language](https://img.shields.io/badge/first%20language-Python-3776AB)
 
@@ -14,7 +14,7 @@
 
 Pelquin is a debugger for live systems. When a request reaches the line you chose, it copies the whole running system: the app, its database and the connections between them. The live system goes on. The copy stays at that line, with a real debugger attached.
 
-> **Nothing here runs yet.** This README describes the design. The [status table](#status) changes only when a test passes.
+> **The copying is not built yet.** The breakpoint and the debugger work in a running Python server. Copying that server with virtax comes next. The [status table](#status) says what runs today and changes only when a test passes.
 
 ## Contents
 
@@ -24,6 +24,7 @@ Pelquin is a debugger for live systems. When a request reaches the line you chos
 - [How it works](#how-it-works)
 - [Why it needs virtax](#why-it-needs-virtax)
 - [Status](#status)
+- [Try what runs today](#try-what-runs-today)
 - [Build plan](#build-plan)
 - [Limits](#limits)
 - [Other tools and earlier research](#other-tools-and-earlier-research)
@@ -93,12 +94,45 @@ With several machines, all of them are captured at one moment. The copies get a 
 
 | Part | State | Proof |
 |---|---|---|
-| Design | Written | This README |
-| Breakpoint that stops only in a copy, one machine | Not started | None yet |
+| Breakpoint in a running Python 3.14 server, without a restart, with a condition, firing once | Works | [`tests/test_breakpoint.py`](tests/test_breakpoint.py) |
+| Only the request at the line waits; without a decision it goes on by itself after 10 seconds | Works | Same file |
+| See values, change them, step over, into and out, run on | Works | Same file |
+| 50 requests a second go on while requests are stopped | Works, with a 0.15 second wait in place of a real capture | [`tests/load.py`](tests/load.py) |
+| Copy of the live machine, made by virtax | Not started | None yet |
 | Step back | Not started | None yet |
 | App and database on two machines, captured together | Not started | None yet |
 | Stop on error | Not started | None yet |
 | VS Code connection | Not started | None yet |
+
+Until virtax does the copying, "this is a copy" is something you tell Pelquin, and the values you change are those of the one shop there is.
+
+## Try what runs today
+
+You need Docker. This builds a small shop with a real PostgreSQL, runs the tests against it and ends in `PASS` or `FAIL`:
+
+```sh
+tests/run.sh
+```
+
+To try it by hand, start the shop and open a shell in it:
+
+```sh
+docker run -d --rm --name pelquin-dev pelquin-shop:dev
+docker exec -it pelquin-dev bash
+```
+
+In that shell, set a breakpoint for one customer, and send that customer's order:
+
+```sh
+python -m pelquin 1 break /srv/shop/app.py:18 --if "customer == 'mira'"
+python -c "import urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:8000/checkout?customer=mira&product=desk', method='POST')).read())" &
+python -m pelquin 1 wait
+python -m pelquin 1 hold
+python -m pelquin 1 change discount "Decimal('0.15')"
+python -m pelquin 1 step run
+```
+
+Say `hold` within 10 seconds, or the request goes on. `docker stop pelquin-dev` ends it.
 
 ## Build plan
 
