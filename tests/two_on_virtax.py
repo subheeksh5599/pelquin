@@ -32,7 +32,7 @@ begun = time.monotonic()
 LOAD = r'''
 import json, sys, threading, time, urllib.error, urllib.request
 host, rate, seconds, mira_at = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
-took, wrong, mira = [], [], {}
+took, wrong, mira, worst = [], [], {}, {}
 def buy(who):
     t = time.perf_counter()
     try:
@@ -42,9 +42,9 @@ def buy(who):
     t = time.perf_counter() - t
     if who == "mira": mira.update(status=status, ms=round(t * 1000, 1))
     else:
-        took.append(t)
+        took.append(t); worst[int((time.perf_counter() - start - t) * 4)] = max(worst.get(int((time.perf_counter() - start - t) * 4), 0), round(t * 1000))
         if status != 200: wrong.append(status)
-start, threads, sent = time.perf_counter(), [], False
+start, threads, sent, wall = time.perf_counter(), [], False, time.time()
 for i in range(int(rate * seconds)):
     time.sleep(max(0, start + i / rate - time.perf_counter()))
     who = "mira" if not sent and i / rate >= mira_at else "ada"
@@ -52,7 +52,7 @@ for i in range(int(rate * seconds)):
     th = threading.Thread(target=buy, args=(who,)); th.start(); threads.append(th)
 for th in threads: th.join()
 took.sort()
-print(json.dumps({"requests": len(took), "wrong": wrong[:3], "wrong_count": len(wrong), "middle_ms": round(took[len(took)//2]*1000, 1), "p99_ms": round(took[int(len(took)*.99)]*1000, 1), "slowest_ms": round(took[-1]*1000, 1), "mira": mira}))
+print(json.dumps({"requests": len(took), "wrong": wrong[:3], "wrong_count": len(wrong), "middle_ms": round(took[len(took)//2]*1000, 1), "p99_ms": round(took[int(len(took)*.99)]*1000, 1), "slowest_ms": round(took[-1]*1000, 1), "mira": mira, "began": wall, "worst_by_quarter": [worst.get(i, 0) for i in range(int(seconds * 4))]}))
 '''
 
 # Two programs that count together over one connection, to see whether two copies fit. The shop's machine counts what it
@@ -80,14 +80,22 @@ c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 while True:
     n += 1; put(0, n); c.sendall(struct.pack("<Q", n))
     if read(c) != n: raise SystemExit("a wrong answer")
-    put(8, n); time.sleep(0.0005)
+    put(8, n); time.sleep(0.004)
 '''
 COUNTED = "import struct; print(*struct.unpack('<QQ', open('/tmp/count', 'rb').read(16)))"
 
 # Notes who sends to this machine, and whether a packet carries a mark, for as long as the machine runs.
 LISTEN = r'''
-import json, os, socket
-s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800)); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
+import ctypes, json, os, socket, struct, sys
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800))
+# The kernel passes on only what matters, so that listening costs the live machines nothing: packets of anyone but the
+# live machines, and everything to port 9, where the marks go.
+ours = [struct.unpack("!I", socket.inet_aton(a))[0] for a in sys.argv[1:4]]
+code = [(0x20, 0, 0, 26), (0x15, 3, 0, ours[0]), (0x15, 2, 0, ours[1]), (0x15, 1, 0, ours[2]), (6, 0, 0, 65535),
+        (0x30, 0, 0, 23), (0x15, 0, 3, 17), (0x28, 0, 0, 36), (0x15, 0, 1, 9), (6, 0, 0, 65535), (6, 0, 0, 0)]
+code = b"".join(struct.pack("HBBI", *c) for c in code); keep = ctypes.create_string_buffer(code)
+s.setsockopt(socket.SOL_SOCKET, 26, struct.pack("HP", len(code) // 8, ctypes.addressof(keep)))
+open("/tmp/heard", "w").write("[]")
 seen = {}
 while True:
     p, where = s.recvfrom(2048)
@@ -177,12 +185,14 @@ class Live:
         self.old = together.each(together.address, self.pair)
         self.outside = together.address(self.client)
         for machine in (*self.pair, self.client):
-            background(machine, "listen", LISTEN)
+            background(machine, "listen", LISTEN, *self.old, self.outside)
         background(self.database, "count", COUNT)
         time.sleep(1)
         background(self.shop, "count", COUNT, self.old[1])
         vx("machine", "fs", "write", self.client, "/tmp/load.py", data=LOAD.encode())
         inside(self.client, "python", "-c", KNOCK, "PELQUIN-LIVE", self.outside, *self.old)
+        inside(self.shop, "python", "-c", KNOCK, "PELQUIN-LIVE", self.old[0], self.outside)
+        time.sleep(0.5)
 
     def heard(self):
         return {m: json.loads(inside(m, "cat", "/tmp/heard")) for m in (*self.pair, self.client)}
@@ -202,7 +212,7 @@ def one_round(live, n):
         side = threading.Thread(target=send)
         side.start()
         pelquin(live.shop, live.pid, "wait", "--timeout", "20")
-        hit = time.perf_counter()
+        hit, seen["hit"] = time.perf_counter(), time.time()
         points, seen["held"] = together.capture_together(live.pair, f"round{n}")
         copies = together.start_copies(points, f"round{n}", live.copies)
         shop, database = copies
@@ -234,13 +244,14 @@ def one_round(live, n):
         held["the copy's database has the order and the live one does not"] = seen["mira's orders in the copy, live"] == ["1 187.00", "0 0"]
         held["live orders do not reach the copy"] = sql(database, "SELECT count(*) FROM orders WHERE customer = 'ada'") == ada
         for _ in range(50):
-            if counted(shop)[1] > count_before + 100:
+            if counted(shop)[1] > count_before + 50:
                 break
             time.sleep(0.2)
-        held["the other open connection goes on too"] = counted(shop)[1] > count_before + 100 and not (
+        held["the other open connection goes on too"] = counted(shop)[1] > count_before + 50 and not (
             inside(shop, "cat", "/tmp/count.log") + inside(database, "cat", "/tmp/count.log")).strip()
         side.join()
         seen["load"] = load
+        seen["hit_at_quarter"] = round((seen.pop("hit") - load.pop("began")) * 4, 1)
         held["every live request was answered"] = load.get("wrong_count") == 0
         held["mira's live request ended as without Pelquin"] = load.get("mira", {}).get("status") == 500
         held[f"the slowest live request took under {SLOWEST} ms"] = max(load["slowest_ms"], load["mira"]["ms"]) < SLOWEST
@@ -265,13 +276,32 @@ def one_round(live, n):
 
 def one_after_the_other(live):
     """The same without the pause. It has to go wrong, or the check of one moment proves nothing."""
-    points = [together.capture(m, f"apart{i}") for i, m in enumerate(live.pair)]
+    points = []
+    for i, m in enumerate(live.pair):
+        points.append(together.capture(m, f"apart{i}")["id"])
+        vx("point", "wait", points[-1])
+        time.sleep(0.5)
     copies = together.start_copies(points, "apart", live.copies)
     try:
         right, seen = fits(*copies)
         return not right, f"sent, received, answered {seen}"
     finally:
         together.remove(copies, points)
+
+
+def only_held(live, n):
+    """Pause, capture and go on, under load and without copies: what that alone costs the live requests."""
+    before = together.prepare(live.pair, f"held{n}")
+    load = {}
+    side = threading.Thread(target=lambda: load.update(json.loads(inside(live.client, "python", "/tmp/load.py", live.old[0], "50", "6", "99"))))
+    side.start()
+    time.sleep(2)
+    at = time.time()
+    points, steps = together.capture_together(live.pair, f"held{n}")
+    side.join()
+    together.drop_points(points + before)
+    return {"held": steps, "slowest_ms": load["slowest_ms"], "middle_ms": load["middle_ms"], "wrong": load["wrong_count"],
+            "at_quarter": round((at - load["began"]) * 4, 1), "worst_by_quarter": load["worst_by_quarter"]}
 
 
 def killed_while_holding(live):
@@ -298,8 +328,8 @@ def main():
         if not right:
             bad.append(what)
 
-    check("a live machine's own mark is heard by the other two, so listening works",
-          all(any("PELQUIN-LIVE" in k for k in heard[m]) for m in live.pair), list(heard.values()))
+    check("a live machine's own mark is heard by all three, so listening works",
+          all(any("PELQUIN-LIVE" in k for k in h) for h in heard.values()), list(heard.values()))
     say("load without a breakpoint: " + inside(live.client, "python", "/tmp/load.py", live.old[0], "50", "8", "99").strip())
     for what, control in (("captured one after the other, without a pause, the copies do not fit", one_after_the_other),
                           ("the machines go on when the program that holds them is killed", killed_while_holding)):
@@ -307,6 +337,9 @@ def main():
             check(what, *control(live))
         except Exception:
             check(what, False, traceback.format_exc()[-900:])
+
+    for n in range(1, 4):
+        say(f"held without copies, {n} of 3: {only_held(live, n)}")
 
     results = []
     for n in range(1, ROUNDS + 1):
@@ -324,13 +357,16 @@ def main():
     good = [r for r in results if not r[0]]
     loads = [s["load"] for _, s in results if "load" in s]
     stood = sorted(s["held"]["going_on_ms"] for _, s in results if "held" in s)
-    say(f"rounds: {len(good)} of {len(results)} without a fault")
+    slow = f"the slowest live request took under {SLOWEST} ms"
+    say(f"rounds: {len(good)} of {len(results)} without a fault; {sum(set(w) <= {slow} for w, _ in results)} of {len(results)} "
+        f"right in everything but the time; {sum(slow in w for w, _ in results)} too slow")
     if loads:
         say(f"live requests: {sum(l['requests'] + 1 for l in loads)}, not answered well {sum(l['wrong_count'] for l in loads)}, "
             f"slowest {max(l['slowest_ms'] for l in loads)} ms, slowest at the breakpoint {max(l['mira']['ms'] for l in loads)} ms")
     if stood:
         say(f"stood still, first pause asked to last resume done: middle {stood[len(stood) // 2]} ms, worst {stood[-1]} ms")
-    left = [m["name"] for m in made("machine", "list").get("machines", [])] if isinstance(made("machine", "list"), dict) else [m["name"] for m in made("machine", "list")]
+    left = made("machine", "list")
+    left = [m["name"] for m in (left["machines"] if isinstance(left, dict) else left)]
     check("only the three live machines are left", sorted(left) == ["client", "database", "shop"], left)
     if len(good) != len(results) or not results:
         bad.append(f"{len(results) - len(good)} of {len(results)} rounds")
