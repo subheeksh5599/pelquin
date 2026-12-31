@@ -1,5 +1,5 @@
 // Runs inside a real VS Code window and uses its own debug commands. $PELQUIN_TEST is a JSON file that says what to do:
-// { config, file, line, condition, buy: [command, ...words], back, out }. What happened is written to `out`.
+// { config, file, line, condition, buy: [command, ...words], back, pause, out }. What happened is written to `out`.
 const fs = require("fs");
 const { spawn } = require("child_process");
 const vscode = require("vscode");
@@ -35,9 +35,10 @@ exports.run = async function () {
     const { variables } = await session().customRequest("variables", { variablesReference: 1 });
     // The editor itself must have gone to the line, not only the adapter.
     for (let i = 0; i < 50 && vscode.window.activeTextEditor?.selection.active.line !== stackFrames[0].line - 1; i++) await new Promise((r) => setTimeout(r, 100));
-    report.steps.push({ name, line: stackFrames[0].line, shown: vscode.window.activeTextEditor?.selection.active.line + 1, values: Object.fromEntries(variables.map((v) => [v.name, v.value])) });
+    report.steps.push({ name, at: Date.now() / 1000, line: stackFrames[0].line, shown: vscode.window.activeTextEditor?.selection.active.line + 1, values: Object.fromEntries(variables.map((v) => [v.name, v.value])) });
   };
-  const press = async (name, command) => { await vscode.commands.executeCommand(command); await stopped(); await where(name); };
+  const look = () => new Promise((r) => setTimeout(r, plan.pause || 0));  // for somebody who watches
+  const press = async (name, command) => { await look(); await vscode.commands.executeCommand(command); await stopped(); await where(name); };
   try {
     report.version = vscode.version;
     const at = new vscode.Location(vscode.Uri.file(plan.file), new vscode.Position(plan.line - 1, 0));
@@ -47,6 +48,7 @@ exports.run = async function () {
     spawn(plan.buy[0], plan.buy.slice(1), { stdio: "ignore" });
     await stopped();
     await where("stopped");
+    await look();
     await session().customRequest("setVariable", { variablesReference: 1, name: "discount", value: "Decimal('0.15')" });
     await press("step over", "workbench.action.debug.stepOver");
     if (plan.back) {
@@ -54,6 +56,7 @@ exports.run = async function () {
       await press("step over again", "workbench.action.debug.stepOver");
     }
     await press("step out", "workbench.action.debug.stepOut");
+    await look();
     await vscode.commands.executeCommand("workbench.action.debug.continue");
     await until("the end", (m) => m.event === "terminated");
     await vscode.debug.stopDebugging();

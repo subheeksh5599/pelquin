@@ -7,14 +7,19 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
-def debug_in_a_window(code, config, line, buy, back, before=(), folder=None):
-    """`code` is VS Code's own program. It gets settings and extensions of its own, so nobody's are touched."""
+def debug_in_a_window(code, config, line, buy, back, before=(), folder=None, pause=0, settings=None):
+    """`code` is VS Code's own program. It gets settings and extensions of its own, so nobody's are touched.
+    `pause`: milliseconds before each button, for a film."""
     with tempfile.TemporaryDirectory(dir="/tmp") as own:
         plan = {"config": {"type": "pelquin", "request": "attach", "name": "test", **config,
                            "pathMappings": [{"localRoot": f"{ROOT}/shop", "remoteRoot": "/srv/shop"}]},
-                "file": f"{ROOT}/shop/app.py", "line": line, "condition": "customer == 'mira'", "buy": buy, "back": back, "out": f"{own}/out.json"}
+                "file": f"{ROOT}/shop/app.py", "line": line, "condition": "customer == 'mira'", "buy": buy, "back": back, "pause": pause, "out": f"{own}/out.json"}
         with open(f"{own}/plan.json", "w") as f:
             json.dump(plan, f)
+        if settings:
+            os.makedirs(f"{own}/u/User")
+            with open(f"{own}/u/User/settings.json", "w") as f:
+                json.dump(settings, f)
         r = subprocess.run([*before, code, f"--extensionDevelopmentPath={ROOT}/vscode", f"--extensionTestsPath={ROOT}/vscode/test/index.js",
                             f"--user-data-dir={own}/u", f"--extensions-dir={own}/e", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
                             "--disable-gpu", "--no-sandbox", "--disable-updates", folder or ROOT],
