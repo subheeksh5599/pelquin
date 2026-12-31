@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "pelquin",
+      "request": "attach",
+      "name": "Pelquin: stop in a copy",
+      "machine": "mch_...",
+      "pid": 1,
+      "network": "net_...",
+      "envFile": "~/virtax.env",
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/shop", "remoteRoot": "/srv/shop" }]
+    }
+  ]
+}
