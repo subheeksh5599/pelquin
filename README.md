@@ -59,13 +59,13 @@ A request is there. Copying the machine; the live request goes on.
 
 Her discount was stored as 15 and should be 0.15. Each fix ran against her real data, in a copy of its own. The live shop's database was never touched, and it went on selling.
 
-To watch a whole session, recorded on virtax on 31 December 2026, you need only Python 3. It takes about a minute:
+**[Watch the video](demo/pelquin.mp4)** (a minute and a half, no sound). It is a whole session with the shop and its database on two machines, recorded on virtax on 31 December 2026. To see the same session in your own terminal, you need only Python 3:
 
 ```sh
 python3 demo/play.py demo/pelquin.cast
 ```
 
-[`tests/record_demo.py`](tests/record_demo.py) made the recording. It runs every command it shows, and changes nothing in the output.
+[`tests/record_demo.py`](tests/record_demo.py) made the recording. It runs every command it shows, and changes nothing in the output. [`demo/video.py`](demo/video.py) made the video from it, at the speed it had and with nothing cut.
 
 ## What it does
 
@@ -75,7 +75,8 @@ The core is a breakpoint in a live system that stops only in a copy. In the copy
 |---|---|
 | **Step back** | Every step is captured first, so you can return to the one before, with the database as it was then |
 | **Try fixes** | Several changes at once, each in a copy of its own, and how the function ends with each |
-| **Stop on error** | The first time a new error is thrown, a copy waits at the line that failed |
+| **Stop on error** | The first time a new error is thrown, a copy waits at the line that failed. `--unexpected` leaves out errors that the program names in an `except` |
+| **Fake a call** | A copy can't reach a payment service. `fake charge = 200` lets the program go on as if it had answered |
 | **App and database together** | Two machines copied as they were at one moment, with the connection between them still open |
 | **Your own editor** | VS Code through its standard debugger protocol, or a terminal |
 
@@ -131,12 +132,18 @@ The code explains the rest: [`together.py`](pelquin/together.py), [`rejoin.py`](
 | A copy that stands at the line, can be changed and run on, and leaves the live database alone | Works | Same file |
 | The copy cannot reach the internet | Works | Same file |
 | Every live request is answered while the machine is captured | Works | Same file |
-| Step back, program and database together | Works: 24 steps back in a row, over a real `INSERT` and its commit, in two runs | [`tests/back_on_virtax.py`](tests/back_on_virtax.py) |
-| Stop on error | Works | Same file |
+| Step back, program and database together | Works: 24 steps back in a row, over a real `INSERT` and its commit, in three runs | [`tests/back_on_virtax.py`](tests/back_on_virtax.py) |
+| 48 steps back in a row, the most that are kept | Works | [`tests/limits_on_virtax.py`](tests/limits_on_virtax.py) |
+| Copies inside an open Redis transaction, on a machine without Python, with a faked payment | Works | Same file |
+| No copy is left when the terminal's window is closed | Works | Same file |
+| Stop on error | Works | [`tests/back_on_virtax.py`](tests/back_on_virtax.py) |
+| Leaving out expected errors | Works in Docker, not run on virtax | [`tests/test_errors.py`](tests/test_errors.py) |
 | Terminal debugger, and trying fixes in copies | Works | [`tests/terminal_on_virtax.py`](tests/terminal_on_virtax.py) |
 | Debug adapter for VS Code | Works, tested by sending it the messages an editor sends. Not tried in a VS Code window yet | [`tests/editor_on_virtax.py`](tests/editor_on_virtax.py) |
 | App and database on two machines, copied at one moment | Works: right in 100 of 100 rounds over the last five runs | [`tests/two_on_virtax.py`](tests/two_on_virtax.py) |
-| The terminal debugger across both: try a fix, step back over the `INSERT`, finish the order | Works, one run | [`tests/terminal_two_on_virtax.py`](tests/terminal_two_on_virtax.py) |
+| The terminal debugger across both: try a fix, step back over the `INSERT`, finish the order | Works | [`tests/terminal_two_on_virtax.py`](tests/terminal_two_on_virtax.py) |
+| Stopped at the line for 11 minutes, then the order finished across both copies | Works, two runs | [`tests/long_on_virtax.py`](tests/long_on_virtax.py) |
+| When virtax refuses a capture: the live request goes on, you are told, and nothing is left | Works | Same file |
 | The slowest live request takes under half a second | **Not reached reliably on GitHub's machines** | [Below](#what-was-measured) |
 
 ## What was measured
@@ -167,7 +174,7 @@ Two older versions took up to 2382 and 1419 ms. A run before those got three rou
 
 virtax holds one machine for a small part of the time. The rest is the machine being slow just after: GitHub's machines are virtual machines themselves, and there virtax does not put a machine's memory back in reach after a capture, so each page costs a fault at its first use. virtax's source says it does put it back on a physical server. Pelquin has not been measured on one.
 
-On one machine a step takes about 0.7 seconds, because the copy is captured first, and a step back about 1.1 seconds (24 of each, two runs). Trying three fixes took 4.6 and 8.3 seconds (two runs). With the first capture taken beforehand, the copy was ready 2 to 3 seconds after the hit on one machine (up to 10 without it), and 4.5 to 6.4 on two.
+On one machine a step takes about 0.7 seconds, because the copy is captured first, and a step back about 1.1 seconds (24 of each, three runs). Trying three fixes took 4.6 and 8.3 seconds on one machine, and 10.2 on two. With the first capture taken beforehand, the copy was ready 2 to 3 seconds after the hit on one machine (up to 10 without it), and 4.5 to 6.4 on two.
 
 ## Try it
 
@@ -202,10 +209,10 @@ There is no copy here, so `hold` stops the one shop there is. Say it within 10 s
 ```sh
 python3 -m pelquin.terminal MACHINE /path/in/the/machine/app.py:18 --if "customer == 'mira'"
 python3 -m pelquin.terminal MACHINE /path/in/the/machine/app.py:18 --with DATABASE_MACHINE
-python3 -m pelquin.terminal MACHINE --error
+python3 -m pelquin.terminal MACHINE --error --unexpected
 ```
 
-`--pid` names the Python program's process, 1 unless you say otherwise. `h` lists what you can type. Leaving with `q` removes every copy.
+`--pid` names the Python program's process, 1 unless you say otherwise. `h` lists what you can type. Leaving with `q`, or closing the window, removes every copy.
 
 The tests make their own machines and networks and remove them at the end. Use a cluster made for trying things all the same:
 
@@ -216,6 +223,8 @@ python3 tests/terminal_on_virtax.py
 python3 tests/editor_on_virtax.py
 python3 tests/two_on_virtax.py
 python3 tests/terminal_two_on_virtax.py
+python3 tests/limits_on_virtax.py
+python3 tests/long_on_virtax.py
 ```
 
 `on_virtax.py` and `two_on_virtax.py` end in `FAIL` when a live request takes longer than half a second, also if all else is right. On GitHub's machines that is what usually happens.
@@ -230,7 +239,7 @@ The extension in [`vscode/`](vscode) starts the debug adapter. It needs Python 3
 2. In this folder, run `code --extensionDevelopmentPath="$PWD/vscode" "$PWD"`. This loads the extension for that window only.
 3. Set a breakpoint in `shop/app.py`, with a condition if you like, and press F5.
 
-One breakpoint works at a time. Values show for the innermost function, as text, and a new value is a Python expression such as `Decimal('0.15')`. The session ends when the request ends in the copy, and closing it removes every copy.
+One breakpoint works at a time. Values show for the innermost function, as text, and a new value is a Python expression such as `Decimal('0.15')`. `fake charge = 200` works in the debug console. The session ends when the request ends in the copy, and closing it removes every copy.
 
 ## What comes next
 
@@ -241,14 +250,13 @@ One breakpoint works at a time. Values show for the innermost function, as text,
 ## Limits
 
 - **Only what runs on virtax is copied.** A database hosted elsewhere is not.
-- **The copy holds real customer data.** It needs the same care as the live system.
-- **Calls to the outside get no answer in the copy.** A step that calls a payment service will fail there.
+- **The copy holds real customer data.** It needs the same care as the live system. Pelquin removes copies when you leave, but not if it is killed with `kill -9` or your computer goes off.
+- **A copy reaches nothing outside.** `fake` stands in for one function at a time, and gives the same answer to every call.
 - **The live system is slow for a moment.** The request at the breakpoint waits for the capture, and others were slow for up to about a second and a half ([measured](#what-was-measured)). If nothing captures the machine, the request goes on by itself after 10 seconds.
-- **Stop on error stops at errors the program handles too,** because Python cannot tell yet whether somebody will. Name a type of error to narrow it. An error raised in a library shows at the program's own line where it came out, and changing a value there does not try that line again.
-- **The same error** means the same type, file and line, and is forgotten when the program restarts.
+- **Stop on error** stops at handled errors too, unless you say `--unexpected`. That reads the `except` lines around the error, and doesn't count `except Exception`. An error raised in a library shows at the program's own line where it came out, and changing a value there does not try that line again. The same type at the same line stops only once, until the program restarts.
 - **Copies need room.** Each takes memory beside the live machine. When there is none, Pelquin says so, and the live request goes on.
-- **Two machines need Python and root in both,** and PostgreSQL is the only database tried. Staying at a line for more than a few minutes has not been tried.
-- **At most 48 steps back are kept,** because virtax stacks at most 64 layers of memory. 24 were tested.
+- **With several machines,** the others need root and Python or Perl. PostgreSQL and Redis were tried, on two machines. 11 minutes is the longest stop tried.
+- **At most 48 steps back are kept,** because virtax stacks at most 64 layers of memory.
 
 ## Other tools and earlier research
 

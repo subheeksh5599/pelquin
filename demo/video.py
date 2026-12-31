@@ -8,11 +8,10 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 from PIL import Image, ImageDraw, ImageFont
 
-SIZE, COLUMNS, ROWS = (1920, 1080), 120, 30
+SIZE, COLUMNS, ROWS, RATE = (1920, 1080), 120, 30, 30
 MENLO = "/System/Library/Fonts/Menlo.ttc"
 MONO, BOLD = ImageFont.truetype(MENLO, 24, 0), ImageFont.truetype(MENLO, 24, 1)
 SAYS, BIG, MIDDLE = ImageFont.truetype(MENLO, 30, 0), ImageFont.truetype(MENLO, 88, 1), ImageFont.truetype(MENLO, 34, 0)
@@ -108,14 +107,19 @@ def main():
     if todo:
         raise SystemExit(f"never appeared: {todo[0][0]!r}")
     shown.append((card("Measured on virtax", CLOSING), 14.0))
-    with tempfile.TemporaryDirectory() as folder:
-        with open(f"{folder}/list", "w") as f:
-            for i, (image, seconds) in enumerate(shown):
-                image.save(f"{folder}/{i}.png", compress_level=1)
-                f.write(f"file '{folder}/{i}.png'\nduration {max(seconds, 0.001):.4f}\n")
-            f.write(f"file '{folder}/{len(shown) - 1}.png'\n")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{folder}/list", "-vf", "fps=30,format=yuv420p",
-                        "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-movflags", "+faststart", out], check=True)
+    ffmpeg = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(RATE),
+                               "-i", "-", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    at = sent = 0
+    for image, seconds in shown:
+        at += seconds
+        frames = round(at * RATE) - sent  # none for a character that was replaced within one frame
+        sent += frames
+        data = image.tobytes() if frames else b""
+        for _ in range(frames):
+            ffmpeg.stdin.write(data)
+    ffmpeg.stdin.close()
+    if ffmpeg.wait():
+        raise SystemExit("ffmpeg failed")
     print(f"{out}: {sum(s for _, s in shown):.0f} s, {os.path.getsize(out) / 1e6:.1f} MB")
 
 
