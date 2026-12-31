@@ -1,0 +1,15 @@
+# The tests that need no virtax: the debugger, the adapter and the terminal against the real shop, in Docker.
+name: tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  docker:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: tests/run.sh

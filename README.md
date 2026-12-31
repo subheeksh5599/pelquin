@@ -110,14 +110,16 @@ With an app and its database on two machines, both are to be captured at one mom
 
 ## What was measured
 
-31 December 2026, virtax 0.1.28, on GitHub's machines with 4 processors. The shop's machine had 2 processors and 1 GB, and got 50 requests a second from another machine that was never captured. No request failed in any run.
+31 December 2026, virtax 0.1.28, on GitHub's machines for private repositories: 2 processors and 7 GB, shared by virtax, the live machine, its customers and the copy. The shop's machine had 2 processors and 1 GB, and got 50 requests a second from another machine that was never captured. No request failed in any run. GitHub gives each run whatever machine is free, and the times depend on it a lot.
 
-| What was done | Slowest live request, each time |
-|---|---|
-| First capture of a machine, no breakpoint | 614, 453 and 494 ms |
-| Later captures, no breakpoint | 419, 385, 389, 293, 380 and 396 ms |
-| Later captures with a copy made from each | 433, 427 and 405 ms |
-| Breakpoint, first capture and copy, the whole of test 1 | 1151 ms |
+| What was done | Processor | Slowest live request, each time |
+|---|---|---|
+| First capture of a machine, no breakpoint | EPYC 9V74 | 614 ms |
+| | EPYC 9V45 | 453 and 494 ms |
+| Later captures, no breakpoint | EPYC 9V74 | 419 and 385 ms |
+| | EPYC 9V45 | 389, 293, 380 and 396 ms |
+| Later captures with a copy made from each | EPYC 9V45 | 433, 427 and 405 ms |
+| Breakpoint, first capture and copy | EPYC 7763 | 1151 ms |
 
 virtax held the machine for a small part of that time. The rest is the machine being slow just after: GitHub's machines are virtual machines themselves, and there virtax does not put a machine's memory back in reach after a capture, so each page costs a fault at its first use. virtax's source says it does put it back on a physical server. Pelquin has not been measured on one.
 
