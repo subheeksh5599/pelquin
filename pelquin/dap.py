@@ -8,6 +8,7 @@ import json
 import os
 import posixpath
 import queue
+import re
 import shlex
 import signal
 import sys
@@ -19,6 +20,9 @@ from pelquin import live
 
 ONE = "Pelquin supports one breakpoint at a time, and this is not the first."
 TAKEN = "The copy is already made. A new breakpoint needs a new debug session."
+
+
+FAKE = re.compile(r"\s*fake\s+([^\W\d][\w.]*)\s*=(?!=)\s*(.+?)\s*$", re.S)
 
 
 class Virtax:
@@ -362,6 +366,9 @@ class Adapter:
         self.need_stop()
         if a.get("frameId", 1) != 1:
             raise Refused("Pelquin works things out in the innermost function only")
+        if a.get("context") == "repl" and (fake := FAKE.match(a["expression"])):
+            gives = self.session.fake(*fake.groups())["gives"]
+            return {"result": f"{fake[1]} gives {gives} in this copy", "variablesReference": 0}, None
         return {"result": self.session.value(a["expression"])["value"], "variablesReference": 0}, None
 
     def move(self, reason, action, body):

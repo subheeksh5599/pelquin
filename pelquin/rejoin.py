@@ -5,7 +5,7 @@
 virtax gives a copy a new address and drops every packet that is sent from another one, so the old address cannot go
 back on the network card. It goes on an IP-in-IP tunnel instead, one for each other copy. A connection that was open at
 the capture goes on: its packets still say the old addresses, and travel inside packets that say the new ones. The guest's
-kernel does this by itself once the tunnel is there. Needs root and nothing but Python.
+kernel does this by itself once the tunnel is there. Needs root and nothing but Python; rejoin.pl does the same with Perl.
 """
 import ctypes
 import fcntl

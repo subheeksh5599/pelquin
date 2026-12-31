@@ -22,8 +22,23 @@ def library():
         json.loads("not json")
     except ValueError:
         return "handled"
+def fails():
+    raise KeyError("one call further down")
+def above():
+    try:
+        fails()
+    except (OSError, LookupError):
+        return "handled"
+def other():
+    try:
+        try:
+            raise KeyError("nobody named it")
+        except ValueError:
+            return "not this one"
+    except Exception:
+        return "caught by a catch-all"
 while True:
-    {"own": own, "library": library}[sys.argv[1]]()
+    {"own": own, "library": library, "above": above, "other": other}[sys.argv[1]]()
     time.sleep(0.01)
 '''
 
@@ -89,8 +104,42 @@ class Errors(unittest.TestCase):
         ask("step", "run")
         self.assertEqual(ada.end()[0], 200)
 
+    def test_only_where_a_condition_is_true(self):
+        ask("catch", "--again", "--if", "customer == 'nobody'")
+        self.assertEqual(buy("mira")[0], 500)
+        self.assertEqual(ask("status")["state"], "armed")
+        ask("disarm")
+        ask("catch", "--again", "--if", "customer == 'mira' and 'orders_total_check' in str(error)")
+        mira = Buying("mira")
+        ask("wait")
+        ask("release")
+        self.assertEqual(mira.end()[0], 500)
+
+    def test_unexpected_still_stops_when_only_a_catch_all_is_around(self):
+        ask("catch", "--again", "--unexpected")  # do_POST has `except Exception`
+        mira = Buying("mira")
+        ask("wait")
+        ask("release")
+        self.assertEqual(mira.end()[0], 500)
+
+    def test_unexpected_leaves_out_errors_that_an_except_names(self):
+        with open("/tmp/handles.py", "w") as f:
+            f.write(HANDLES)
+        for which in ("own", "library", "above", "other"):
+            program = subprocess.Popen([sys.executable, "/tmp/handles.py", which])
+            try:
+                def there(*words):
+                    return subprocess.run([sys.executable, "-m", "pelquin", str(program.pid), *words], capture_output=True, text=True, cwd="/srv")
+                self.assertEqual(there("catch", "--unexpected").returncode, 0)
+                self.assertEqual(there("wait", "--timeout", "1").returncode == 0, which == "other", which)
+                if which == "other":
+                    self.assertEqual(json.loads(there("hold").stdout)["raised"]["type"], "KeyError")
+            finally:
+                program.kill()
+                program.wait()
+
     def test_a_handled_error_stops_too(self):
-        """Not what everybody would want, so it is written down here and in the documentation."""
+        """Without --unexpected. It is written down here and in the documentation."""
         for which, function in (("own", "own"), ("library", "library")):
             with open("/tmp/handles.py", "w") as f:
                 f.write(HANDLES)

@@ -45,8 +45,8 @@ def debug(lines):
 
 
 def main():
-    shown, answer = debug(["p price * 2", "nonsense", "p nothing_here", "discount = Decimal('0.15')", "n", "o", "c"])
-    for text in (f"-> {TOTAL:4}      total = price", "discount = Decimal('15')", "  Decimal('440')", "NameError", "step over",
+    shown, answer = debug(["p price * 2", "nonsense", "p nothing_here", "fake db.fileno = 7", "p db.fileno()", "p delattr(db, 'fileno')", "discount = Decimal('0.15')", "n", "o", "c"])
+    for text in (f"-> {TOTAL:4}      total = price", "discount = Decimal('15')", "  Decimal('440')", "NameError", "step over", "db.fileno gives 7 in this copy",
                  "discount = Decimal('0.15')", "total = Decimal('187.00')", "the function returned {'order':", "has run to its end"):
         assert text in shown, (text, shown)
     assert "187.00" in answer, answer

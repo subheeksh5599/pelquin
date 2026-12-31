@@ -102,6 +102,19 @@ class Breakpoint(unittest.TestCase):
         ask("step", "run")
         self.assertEqual(mira.end()[0], 500)
 
+    def test_a_call_can_be_faked(self):
+        ask("break", f"{APP}:{TOTAL}", "--if", "customer == 'mira'")
+        mira = Buying("mira")
+        ask("wait")
+        ask("hold")
+        self.assertIn("no function called discount", ask("fake", "discount", "1", ok=False))
+        self.assertIn("no function called db.nothing", ask("fake", "db.nothing", "1", ok=False))
+        self.assertEqual(ask("fake", "db.execute", "__import__('types').SimpleNamespace(fetchone=lambda: (77,))")["fake"], "db.execute")
+        self.assertIn("'order': 77", ask("step", "out")["outcome"]["returned"])
+        ask("value", "delattr(db, 'execute')")  # there is no copy here, and the shop needs it back
+        ask("step", "run")
+        self.assertEqual(mira.end()[0], 200)
+
     def test_step_over_does_not_enter_the_call(self):
         ask("break", f"{APP}:{CALL}")
         ada = Buying("ada")

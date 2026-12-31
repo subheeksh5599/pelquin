@@ -8,9 +8,11 @@ kernel's log of a machine that was captured, and "carried" to the log of a copy.
 
 It can also stop at an error instead of a line: see do_catch.
 """
+import ast
 import functools
 import gc
 import json
+import linecache
 import os
 import queue
 import re
@@ -65,6 +67,46 @@ def is_program(frame):
     return is_program_file(frame.f_code.co_filename)
 
 
+@functools.lru_cache(maxsize=None)
+def tries_in(file):
+    """The file's try statements that handle something: the first and last line they guard, and the types they name."""
+    try:
+        tree = ast.parse("".join(linecache.getlines(file)))
+    except (SyntaxError, ValueError):
+        return []
+    return [(n.body[0].lineno, n.body[-1].end_lineno, [h.type for h in n.handlers if h.type])
+            for n in ast.walk(tree) if isinstance(n, (ast.Try, ast.TryStar)) and n.handlers]
+
+
+def named(node, frame):
+    """The types an `except` names. Only names and attributes are looked up; nothing is called."""
+    if isinstance(node, ast.Tuple):
+        return [t for one in node.elts for t in named(one, frame)]
+    if isinstance(node, ast.Name):
+        found = [space[node.id] for space in (frame.f_locals, frame.f_globals, frame.f_builtins) if node.id in space][:1]
+    elif isinstance(node, ast.Attribute):
+        found = [getattr(o, node.attr, None) for o in named(node.value, frame)]
+    else:
+        found = []
+    return found
+
+
+def is_expected(error, frame):
+    """Whether the program says itself what to do with this error: an `except` around it names its type.
+
+    `except Exception` and wider do not count: they catch what nobody expected. Goes by the file as it is on the disk.
+    """
+    for f in (frame, *above(frame)):
+        if not is_program(f):
+            continue
+        for first, last, types_named in tries_in(f.f_code.co_filename):
+            if first <= f.f_lineno <= last and f.f_code.co_firstlineno <= first:
+                for kind in (k for node in types_named for k in named(node, f)):
+                    if isinstance(kind, type) and kind not in (Exception, BaseException) and isinstance(error, kind):
+                        return True
+    return False
+
+
 def above(frame):
     while frame := frame.f_back:
         yield frame
@@ -88,6 +130,7 @@ class Debugger:
     def clear(self):
         self.state = "idle"          # idle, armed, waiting (at the line, undecided), held (a copy)
         self.condition = self.code = self.line = self.thread = self.frame = None
+        self.unexpected = False
         self.kind = self.error = None  # the type of error to stop at, and the one a request stopped at
         self.note = None
         self.last = None             # the frame whose end is the end of the request
@@ -121,13 +164,14 @@ class Debugger:
             sys.monitoring.restart_events()
         return {"function": self.code.co_name, "line": line}
 
-    def do_catch(self, kind=None, again=False):
+    def do_catch(self, kind=None, again=False, condition=None, unexpected=False):
         """Stops the first request in which an error reaches the program's own code, at the line it reaches first.
 
         An error raised inside a library counts from the moment it comes out into the program. Python does not know yet
         whether somebody will handle it, so an error that the program expects and handles counts too; `kind`, the name
-        of a type or of one it derives from, narrows it. Without `kind`, only kinds of Exception count. An error that has
-        already stopped a request does not stop another, unless `again` forgets those.
+        of a type or of one it derives from, narrows it. `condition` is an expression that must be true at the line, where
+        the error is called `error`. `unexpected` leaves out errors that an `except` around them names, see is_expected.
+        Without `kind`, only kinds of Exception count. An error that has already stopped a request does not stop another, unless `again` forgets those.
         """
         with self.lock:
             if self.state != "idle":
@@ -135,7 +179,8 @@ class Debugger:
             self.clear()
             if again:
                 self.seen.clear()
-            self.kind, self.state = kind, "armed"
+            self.condition = compile(condition, "<condition>", "eval") if condition else None
+            self.kind, self.unexpected, self.state = kind, unexpected, "armed"
             sys.monitoring.register_callback(TOOL, EVENTS.RAISE, self.on_error)
             sys.monitoring.set_events(TOOL, EVENTS.RAISE)
         return {"catching": kind or "any error"}
@@ -188,14 +233,17 @@ class Debugger:
         if self.state != "armed":
             return None
         frame = sys._getframe(1)
-        if self.condition:
-            try:
-                if not eval(self.condition, frame.f_globals, frame.f_locals):
-                    return None
-            except Exception as error:
-                self.note = f"the condition failed: {type(error).__name__}: {error}"
-                return None
-        self.stop_at(frame)
+        if self.meets(frame):
+            self.stop_at(frame)
+
+    def meets(self, frame, **more):
+        if not self.condition:
+            return True
+        try:
+            return eval(self.condition, frame.f_globals, {**frame.f_locals, **more} if more else frame.f_locals)
+        except Exception as error:
+            self.note = f"the condition failed: {type(error).__name__}: {error}"
+            return False
 
     def on_error(self, code, offset, error):
         """Called for every error in every frame it passes through, so it leaves early when it can."""
@@ -209,7 +257,10 @@ class Debugger:
         while came and (came := came.tb_next):
             if is_program(came.tb_frame):  # it was seen further in, where it reached the program
                 return
-        self.stop_at(frame, error, place)
+        if self.unexpected and is_expected(error, frame):
+            return
+        if self.meets(frame, error=error):
+            self.stop_at(frame, error, place)
 
     def wanted(self, error):
         if self.kind is None:
@@ -316,6 +367,26 @@ class Debugger:
         self.frame.f_locals[name] = eval(expression, self.frame.f_globals, self.frame.f_locals)
         return self.view()
 
+    def fake(self, name, expression):
+        """From now on every call of the function `name` gives this value, and does nothing else. Only in this copy."""
+        where, _, last = name.rpartition(".")
+        result = eval(expression, self.frame.f_globals, self.frame.f_locals)
+
+        def stand_in(*_, **__):
+            return result
+        if where:
+            owner = eval(where, self.frame.f_globals, self.frame.f_locals)
+            if not callable(getattr(owner, last, None)):
+                raise Refused(f"there is no function called {name} here")
+            setattr(owner, last, stand_in)
+        elif callable(self.frame.f_locals.get(name)) and self.frame.f_locals is not self.frame.f_globals:
+            self.frame.f_locals[name] = stand_in
+        elif callable(self.frame.f_globals.get(name)):
+            self.frame.f_globals[name] = stand_in
+        else:
+            raise Refused(f"there is no function called {name} here")
+        return {"fake": name, "gives": short(result)}
+
     def go(self, answer, kind):
         if kind not in ("over", "into", "out", "run"):
             raise Refused(f"no such step: {kind}")
@@ -370,7 +441,7 @@ def answer_one(caller):
         try:
             asked = json.loads(wire.readline())
             what = asked.pop("do")
-            if what in ("view", "value", "change", "step"):
+            if what in ("view", "value", "change", "fake", "step"):
                 result = debugger.ask(what, **asked)
             else:
                 result = getattr(debugger, "do_" + what)(**asked)

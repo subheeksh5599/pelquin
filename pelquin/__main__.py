@@ -61,6 +61,8 @@ def main():
     e = sub.add_parser("catch", help="stop at the first error that reaches the program's own code")
     e.add_argument("--type", dest="kind", help="only errors of this type, or of types derived from it")
     e.add_argument("--again", action="store_true", help="also stop at errors that stopped a request before")
+    e.add_argument("--if", dest="condition", help="only when this is true at the line, where the error is called `error`")
+    e.add_argument("--unexpected", action="store_true", help="not at errors that an `except` around them names")
     w = sub.add_parser("wait", help="wait until a request reaches the line")
     w.add_argument("--timeout", type=float, default=60)
     for name, text in (("status", "say what the breakpoint is doing"), ("disarm", "take the breakpoint back"),
@@ -71,6 +73,9 @@ def main():
     c = sub.add_parser("change", help="change a value")
     c.add_argument("name")
     c.add_argument("expression")
+    f = sub.add_parser("fake", help="give calls of a function this value, for one whose service a copy cannot reach")
+    f.add_argument("name")
+    f.add_argument("expression")
     sub.add_parser("step", help="go on").add_argument("kind", choices=("over", "into", "out", "run"))
     a = vars(p.parse_args())
     pid, do = a.pop("pid"), a.pop("do")

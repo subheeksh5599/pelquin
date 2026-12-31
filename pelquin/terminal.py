@@ -1,13 +1,14 @@
 """Pelquin in a terminal: stops a request in a copy of a live machine, and debugs it there.
 
     python3 -m pelquin.terminal MACHINE FILE:LINE --if "customer == 'mira'"
-    python3 -m pelquin.terminal MACHINE --error
+    python3 -m pelquin.terminal MACHINE --error --unexpected
     python3 -m pelquin.terminal MACHINE FILE:LINE --with DATABASE_MACHINE
 
 It needs `vx` on the PATH and pointed at a cluster. What it makes is removed at the end.
 """
 import argparse
 import re
+import signal
 import sys
 import time
 
@@ -20,7 +21,9 @@ HELP = """\
   o              step out             try NAME = VALUE ; NAME = VALUE ...
   b              step back                             each in a copy of its own: how does the function end?
   c              run to the end       w                show the line and the values again
+  fake FUNCTION = VALUE               calls of it give this value, for a service that a copy cannot reach
   h              this help            q                quit and remove the copies"""
+FAKE = re.compile(r"\s*([^\W\d][\w.]*)\s*=(?!=)\s*(.+?)\s*$", re.S)
 CHANGE = re.compile(r"\s*([^\W\d]\w*)\s*=(?!=)\s*(.+?)\s*$", re.S)
 STEPS = {"n": "over", "s": "into", "o": "out", "c": "run"}
 
@@ -76,6 +79,10 @@ class Terminal:
             print("  " + self.session.value(rest))
         elif word == "try" and rest and not rest.lstrip().startswith("="):
             self.attempts(rest)
+        elif word == "fake" and rest and not rest.lstrip().startswith("="):
+            if not (fake := FAKE.match(rest)):
+                raise live.Failed("say it as fake FUNCTION = VALUE")
+            print(f"  {fake[1]} gives {self.session.fake(*fake.groups())['gives']} in this copy")
         elif change := CHANGE.match(line):
             self.session.change(*change.groups())
             print(f"  {change[1]} = {self.session.value(change[1])}")
@@ -157,19 +164,23 @@ def main():
     p = argparse.ArgumentParser(prog="python3 -m pelquin.terminal", description="Stops a request in a copy of a live machine.")
     p.add_argument("machine", help="the live machine's id")
     p.add_argument("where", nargs="?", metavar="FILE:LINE", help="the file as it is called in the machine")
-    p.add_argument("--if", dest="condition", help="stop only when this Python expression is true there")
+    p.add_argument("--if", dest="condition", help="stop only when this Python expression is true there; with --error, the error is called `error`")
     p.add_argument("--error", nargs="?", const="", metavar="TYPE", help="stop at the first error instead, or the first of a type")
+    p.add_argument("--unexpected", action="store_true", help="with --error: not at errors that an `except` around them names")
     p.add_argument("--pid", type=int, default=1, help="the Python program's process in the machine (1)")
     p.add_argument("--with", dest="others", action="append", default=[], metavar="MACHINE",
                    help="a machine to capture at the same moment, such as the database's; may be given again")
     p.add_argument("--network", help="a network for the copies; one is made and removed if you name none")
     a = p.parse_args()
-    if (a.where is None) == (a.error is None) or (a.condition and not a.where):
-        p.error("say either FILE:LINE, with --if if you like, or --error")
+    if (a.where is None) == (a.error is None) or (a.unexpected and a.where):
+        p.error("say either FILE:LINE or --error, with --if if you like")
     if a.where:
         ask, what = ["break", a.where, *(["--if", a.condition] if a.condition else [])], f"a request to reach {a.where}"
     else:
-        ask, what = ["catch", *(["--type", a.error] if a.error else [])], f"{a.error or 'an error'}"
+        ask, what = ["catch", *(["--type", a.error] if a.error else []), *(["--if", a.condition] if a.condition else []),
+                     *(["--unexpected"] if a.unexpected else [])], f"{a.error or 'an error'}"
+    for ending in (signal.SIGTERM, signal.SIGHUP):  # a closed window must not leave copies behind
+        signal.signal(ending, lambda *_: sys.exit("Ended."))
     name = time.strftime("pelquin-%H%M%S")
     own = None
     try:

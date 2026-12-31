@@ -58,6 +58,9 @@ class DockerShop:
     def value(self, expression):
         return self.ask("value", expression)
 
+    def fake(self, name, expression):
+        return self.ask("fake", name, expression)
+
     def change(self, name, expression):
         return self.ask("change", name, expression)
 
@@ -176,6 +179,9 @@ class Adapter(unittest.TestCase):
         self.assertEqual(e.ok("scopes", frameId=2)["scopes"], [])
         self.assertEqual(e.ok("evaluate", expression="price * 2", frameId=1, context="hover")["result"], "Decimal('440')")
         self.assertFalse(e.tell("evaluate", expression="nothing_here", frameId=1)["success"])
+        self.assertEqual(e.ok("evaluate", expression="fake db.fileno = 7", frameId=1, context="repl")["result"], "db.fileno gives 7 in this copy")
+        self.assertEqual(e.ok("evaluate", expression="db.fileno()", frameId=1, context="repl")["result"], "7")
+        self.assertEqual(e.ok("evaluate", expression="delattr(db, 'fileno')", frameId=1, context="repl")["result"], "None")
         self.assertEqual(e.ok("setVariable", variablesReference=1, name="discount", value="Decimal('0.15')")["value"], "Decimal('0.15')")
         self.assertGreater(e.go("next")[1], TOTAL)
         self.assertEqual(e.values()["total"], "Decimal('187.00')")

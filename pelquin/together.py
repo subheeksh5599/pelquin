@@ -33,6 +33,11 @@ from .session import Session, once_it_runs, remove_machine
 SETTLE = 1.5  # seconds before the copies start: right after a capture the live machines need the processors to catch up
 HELD_AT_MOST = 3.0  # seconds; then the live machines go on and the breakpoint is lost
 
+WITH_EITHER = """py=$1 pl=$2; shift 2
+if command -v python3 > /dev/null; then exec python3 -c "$py" "$@"; fi
+if command -v perl > /dev/null; then exec perl -e "$pl" "$@"; fi
+echo "this machine has neither python3 nor perl, so its copy cannot get its old address back" >&2; exit 1"""
+
 # Lets the machines go on if the program that holds them ends or takes too long.
 GUARD = """
 import select, subprocess, sys
@@ -139,14 +144,16 @@ def start_copies(points, name, network, settle=SETTLE):
 
 
 def rejoin(copies, old):
-    """Gives the copies their old addresses back, among themselves. The machines need Python."""
+    """Gives the copies their old addresses back, among themselves. The machines need Python or Perl."""
     new = each(address, copies)
-    with open(os.path.join(HERE, "rejoin.py")) as f:
-        script = f.read()
+    scripts = []
+    for file in ("rejoin.py", "rejoin.pl"):
+        with open(os.path.join(HERE, file)) as f:
+            scripts.append(f.read())
 
     def one(i):
         peers = [f"{o}={n}" for j, (o, n) in enumerate(zip(old, new)) if j != i]
-        inside(copies[i], "python3", "-c", script, old[i], new[i], *peers)
+        inside(copies[i], "sh", "-c", WITH_EITHER, "rejoin", *scripts, old[i], new[i], *peers)
     each(one, range(len(copies)))
 
 

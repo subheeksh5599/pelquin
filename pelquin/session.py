@@ -98,6 +98,10 @@ class Session:
     def change(self, name, expression):
         return self.ask("change", name, expression)
 
+    def fake(self, name, expression):
+        """Calls of the function `name` give this value from now on, in the copy. A step back over this undoes it."""
+        return self.ask("fake", name, expression)
+
     def step(self, kind="over"):
         if kind not in STEPS:
             raise Failed(f"no such step: {kind}")
