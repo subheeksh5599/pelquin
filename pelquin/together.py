@@ -1,19 +1,31 @@
 """Copies several live machines as they were at one moment, with the connections between them still open.
 
 One moment. Each machine is captured by virtax at an instant of its own, so the captures alone would not fit together: a
-machine captured later could remember an answer that the other, captured earlier, has not given yet. So every machine is
-paused first, all captures are taken, and only then does any of them go on:
+machine captured later could remember an answer that the other, captured earlier, has not given yet. So nothing that one
+sends after its capture may reach another before that one's. There are two ways to have that.
+
+While they run, which is how live machines are captured (capture_quietly, and see quiet.py):
+
+    keep quiet A, B       each keeps what it sends in its own kernel, and goes on working
+    capture A, B          each is held only for its own capture, and says in its kernel's log when that was
+    let go A, B           once both have said so; what was kept goes out then, and none of it is lost
+
+While they stand still, which is how copies are captured, and live machines that cannot be kept quiet (capture_together):
 
     pause A, pause B      both stand still; `vx machine pause --wait` returns once the processors have stopped
     capture A, capture B  neither can send, receive or work anything out in between
     resume A, resume B    only once both captures were *taken*
 
-What A received from B was sent before B stood still, so B's copy remembers sending it; and the other way round. A packet
-that was on its way is in neither copy, which is what a lost packet is, and TCP sends it again.
+Either way, what A received from B was sent before B's capture, so B's copy remembers sending it; and the other way round.
+A packet that was on its way is in neither copy, which is what a lost packet is, and TCP sends it again.
 
-The wait for "taken" is needed. `vx machine capture` answers when the cluster has agreed on the capture, not when it is
-taken, and virtax's worker carries out a resume that reached it in the same round before the capture. The frozen disk in
-the point tells: it is not ready before the worker has said that it took the capture (virtax 0.1.28, cluster/src/apply.rs,
+Standing still takes longer. virtax lets a machine that ran go on as soon as its state is taken, but one that was paused is
+only looked at again after the capture is written down and the cluster has agreed on it (virtax 0.1.28, worker/bin/src/work.rs,
+held_still). On GitHub's machines that was most of the time that both stood still.
+
+When they are paused, the wait for "taken" is needed. `vx machine capture` answers when the cluster has agreed on the capture,
+not when it is taken, and virtax's worker carries out a resume that reached it in the same round before the capture. The frozen
+disk in the point tells: it is not ready before the worker has said that it took the capture (cluster/src/apply.rs,
 settle_copies). The point itself is ready later, once the memory is in the pool too, and by then the machines run again.
 Disk and memory only need writing where they changed since the last capture, so a first one is taken when the breakpoint
 is set.
@@ -22,8 +34,10 @@ Old addresses. See rejoin.py. The copies are on a network of their own. virtax d
 or from an address that is not its own, so from its first instruction on a copy cannot reach the live machines.
 """
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -32,11 +46,12 @@ from .session import Session, once_it_runs, remove_machine
 
 SETTLE = 1.5  # seconds before the copies start: right after a capture the live machines need the processors to catch up
 HELD_AT_MOST = 3.0  # seconds; then the live machines go on and the breakpoint is lost
+QUIET_WITHIN = 2.0  # seconds a machine has to begin keeping what it sends
 
 WITH_EITHER = """py=$1 pl=$2; shift 2
 if command -v python3 > /dev/null; then exec python3 -c "$py" "$@"; fi
 if command -v perl > /dev/null; then exec perl -e "$pl" "$@"; fi
-echo "this machine has neither python3 nor perl, so its copy cannot get its old address back" >&2; exit 1"""
+echo "this machine has neither python3 nor perl, so Pelquin cannot work in it" >&2; exit 1"""
 
 # Lets the machines go on if the program that holds them ends or takes too long.
 GUARD = """
@@ -79,6 +94,119 @@ def prepare(machines, name):
     return points
 
 
+def scripts(name):
+    """The same small program in Python and in Perl, for WITH_EITHER."""
+    found = []
+    for ending in (".py", ".pl"):
+        with open(os.path.join(HERE, name + ending)) as f:
+            found.append(f.read())
+    return found
+
+
+class NotQuiet(Failed):
+    """A machine cannot keep what it sends. Nothing has been captured yet."""
+
+
+class Quiet:
+    """One live machine that keeps what it sends, from "quiet" until go_on(). It ends that by itself after HELD_AT_MOST."""
+
+    def __init__(self, machine):
+        self.words = queue.Queue()
+        self.command = subprocess.Popen(["vx", "machine", "exec", "--input", machine, "--", "sh", "-c", WITH_EITHER, "quiet", *scripts("quiet"),
+                                         str(HELD_AT_MOST)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def listen(self):
+        for line in self.command.stdout:
+            self.words.put(line.strip())
+        self.words.put("")  # the command has ended
+
+    def until(self, word, end):
+        """Waits for the word and gives back None, or gives back what was said instead."""
+        said = []
+        while True:
+            try:
+                said.append(self.words.get(timeout=max(end - time.perf_counter(), 0.01)))
+            except queue.Empty:
+                return "; ".join(said) or "no answer"
+            if said[-1] == word:
+                return None
+            if said[-1] in ("", "late") or said[-1].startswith("no: "):
+                return "; ".join(filter(None, said)) or "it ended"
+
+    def go_on(self):
+        try:
+            self.command.stdin.write("go on\n")
+            self.command.stdin.close()
+        except (OSError, ValueError):
+            pass  # it has ended by itself
+
+    def end(self):
+        """Waits until the machine sends again, and says whether it did not do so too early."""
+        why = self.until("went on", time.perf_counter() + HELD_AT_MOST + 2)
+        try:
+            self.command.wait(5)
+        except subprocess.TimeoutExpired:
+            self.command.kill()  # the part in the machine is on its own, and has its own end
+        return why
+
+
+def capture_quietly(machines, name, quiet=lambda: None):
+    """Points of all machines, taken while none of them could reach another, and how long that was. They ran meanwhile."""
+    taken, steps = {}, {}
+    begun = time.perf_counter()
+
+    def step(what):
+        steps[what] = round((time.perf_counter() - begun) * 1000)
+
+    held = [Quiet(m) for m in machines]
+    why = None
+    try:
+        try:
+            for one in held:
+                if why := one.until("quiet", begun + QUIET_WITHIN):
+                    raise NotQuiet(f"a machine cannot keep what it sends for a moment: {why}")
+            step("quiet_ms")
+            quiet()
+
+            def take(i):
+                taken[i] = capture(machines[i], f"{name}-{i}")
+            each(take, range(len(machines)))
+            step("asked_ms")
+            for one in held:
+                if why := one.until("captured", begun + HELD_AT_MOST):
+                    raise Failed(f"the captures were not taken within {HELD_AT_MOST} s, so the live machines went on ({why})")
+            step("taken_ms")
+        finally:
+            for one in held:
+                one.go_on()
+            early = [w for w in each(Quiet.end, held) if w]
+            step("going_on_ms")
+        if early:  # one may have sent something before the other was captured
+            raise Failed(f"a live machine went on too early: {early[0]}")
+    except BaseException:
+        drop_when_written([p["id"] for p in taken.values()])
+        raise
+    return [taken[i]["id"] for i in range(len(machines))], steps
+
+
+def capture_live(machines, name):
+    """Points of live machines from one moment, in the way that keeps their users waiting least."""
+    try:
+        return capture_quietly(machines, name)
+    except NotQuiet:
+        return capture_together(machines, name)
+
+
+def drop_when_written(points):
+    for point in points:
+        try:
+            vx("point", "wait", point)  # one that is still being written may not be removable yet
+        except Failed:
+            pass
+    drop_points(points)
+
+
 def capture_together(machines, name, paused=lambda: None):
     """Points of all machines, taken while none of them ran, and how long they stood still."""
     taken, steps = {}, {}  # a capture is noted as soon as virtax agrees, so that it is removed if the other one fails
@@ -113,12 +241,7 @@ def capture_together(machines, name, paused=lambda: None):
             guard.stdin.close()
             guard.wait(10)
     except BaseException:
-        for point in taken.values():
-            try:
-                vx("point", "wait", point["id"])  # one that is still being written may not be removable yet
-            except Failed:
-                pass
-        drop_points([p["id"] for p in taken.values()])
+        drop_when_written([p["id"] for p in taken.values()])
         raise
     return [p["id"] for p in asked], steps
 
@@ -146,14 +269,10 @@ def start_copies(points, name, network, settle=SETTLE):
 def rejoin(copies, old):
     """Gives the copies their old addresses back, among themselves. The machines need Python or Perl."""
     new = each(address, copies)
-    scripts = []
-    for file in ("rejoin.py", "rejoin.pl"):
-        with open(os.path.join(HERE, file)) as f:
-            scripts.append(f.read())
 
     def one(i):
         peers = [f"{o}={n}" for j, (o, n) in enumerate(zip(old, new)) if j != i]
-        inside(copies[i], "sh", "-c", WITH_EITHER, "rejoin", *scripts, old[i], new[i], *peers)
+        inside(copies[i], "sh", "-c", WITH_EITHER, "rejoin", *scripts("rejoin"), old[i], new[i], *peers)
     each(one, range(len(copies)))
 
 

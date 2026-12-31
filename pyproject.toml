@@ -20,7 +20,7 @@ pelquin = "pelquin.cli:main"
 
 [tool.setuptools]
 packages = ["pelquin"]
-package-data = { pelquin = ["rejoin.pl"] }
+package-data = { pelquin = ["quiet.pl", "rejoin.pl"] }
 
 [tool.setuptools.dynamic]
 version = { attr = "pelquin.__version__" }

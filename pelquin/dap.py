@@ -72,7 +72,7 @@ class Virtax:
         points, copies = [], []
         try:
             if self.all[1:]:
-                points, _ = together.capture_together(self.all, self.name)
+                points, _ = together.capture_live(self.all, self.name)
                 copies = together.start_copies(points, self.name, self.network)
                 together.rejoin(copies, self.addresses)
                 session = together.Together(copies, self.pid, self.network, self.name, self.addresses)

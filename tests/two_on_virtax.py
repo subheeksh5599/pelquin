@@ -27,6 +27,9 @@ WHERE = f"/srv/shop/app.py:{LINE}"
 ROUNDS = int(sys.argv[1]) if sys.argv[1:] and sys.argv[1].isdigit() else 20  # other tests import this file, and have words of their own
 LAST_START = float(os.environ.get("LAST_START", 720))  # seconds; no round begins after this, so that a CI job can end well
 SLOWEST = 500
+# With the word "compare" the rounds take turns between the two ways to capture, so that both are timed on the same computer.
+WAYS = {"quiet": together.capture_quietly, "paused": together.capture_together}
+TURNS = list(WAYS) if "compare" in sys.argv[1:] else ["quiet"]
 begun = time.monotonic()
 
 LOAD = r'''
@@ -215,7 +218,8 @@ def one_round(live, n):
         seen["set_at_quarter"] = time.time()
         pelquin(live.shop, live.pid, "wait", "--timeout", "20")
         hit, seen["hit"] = time.perf_counter(), time.time()
-        points, seen["held"] = together.capture_together(live.pair, f"round{n}")
+        seen["way"] = TURNS[n % len(TURNS)]
+        points, seen["held"] = WAYS[seen["way"]](live.pair, f"round{n}")
         copies = together.start_copies(points, f"round{n}", live.copies)
         shop, database = copies
         held["the two copies are of one moment"], seen["sent, received, answered"] = fits(shop, database)
@@ -302,10 +306,11 @@ def only_held(live, n):
     side.start()
     time.sleep(2)
     at = time.time()
-    points, steps = together.capture_together(live.pair, f"held{n}")
+    way = TURNS[n % len(TURNS)]
+    points, steps = WAYS[way](live.pair, f"held{n}")
     side.join()
     together.drop_points(points + before)
-    return {"held": steps, "slowest_ms": load["slowest_ms"], "middle_ms": load["middle_ms"], "wrong": load["wrong_count"],
+    return {"way": way, "held": steps, "slowest_ms": load["slowest_ms"], "middle_ms": load["middle_ms"], "wrong": load["wrong_count"],
             "at_quarter": round((at - load["began"]) * 4, 1), "worst_by_quarter": load["worst_by_quarter"]}
 
 
@@ -343,8 +348,8 @@ def main():
         except Exception:
             check(what, False, traceback.format_exc()[-900:])
 
-    for n in range(1, 4):
-        say(f"held without copies, {n} of 3: {only_held(live, n)}")
+    for n in range(1, 3 * len(TURNS) + 1):
+        say(f"held without copies, {n} of {3 * len(TURNS)}: {only_held(live, n)}")
 
     results = []
     for n in range(1, ROUNDS + 1):
@@ -361,8 +366,15 @@ def main():
                 say(f"    {'ok  ' if v else 'FAIL'} {k}")
     good = [r for r in results if not r[0]]
     loads = [s["load"] for _, s in results if "load" in s]
-    stood = sorted(s["held"]["going_on_ms"] for _, s in results if "held" in s)
     slow = f"the slowest live request took under {SLOWEST} ms"
+    for way in TURNS:
+        its = [(w, s) for w, s in results if s.get("way") == way and "load" in s]
+        if its:
+            slowest = sorted(max(s["load"]["slowest_ms"], s["load"]["mira"]["ms"]) for _, s in its)
+            at_hit = sorted(s["slowest at the capture"] for _, s in its)
+            say(f"{way}: {sum(set(w) <= {slow} for w, _ in its)} of {len(its)} right, {sum(slow not in w for w, _ in its)} under {SLOWEST} ms; slowest live request "
+                f"middle {slowest[len(slowest) // 2]} ms, worst {slowest[-1]} ms; at the capture middle {at_hit[len(at_hit) // 2]} ms, worst {at_hit[-1]} ms")
+    stood = sorted(s["held"]["going_on_ms"] for _, s in results if "held" in s)
     say(f"rounds: {len(good)} of {len(results)} without a fault; {sum(set(w) <= {slow} for w, _ in results)} of {len(results)} "
         f"right in everything but the time; {sum(slow in w for w, _ in results)} too slow")
     if loads:
