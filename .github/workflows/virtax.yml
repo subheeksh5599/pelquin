@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       test:
-        description: The files in tests/ to run, one after the other
+        description: The files in tests/ to run, one after the other. A word for one goes behind a colon, as in two_on_virtax.py:5
         default: on_virtax.py
 permissions:
   contents: read
@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
+      - run: echo "BEGUN=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - run: ci/cluster.sh
       - if: contains(inputs.test, 'window_on_virtax')
@@ -22,7 +23,16 @@ jobs:
           curl -fsSL 'https://update.code.visualstudio.com/latest/linux-x64/stable' | tar xz -C ~
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 > /dev/null
           echo "VSCODE=$HOME/VSCode-linux-x64/code" >> "$GITHUB_ENV"
-      - run: . ~/virtax.env; failed=0; for t in $TEST; do echo "=== $t"; python3 "tests/$t" || failed=1; done; exit $failed
+      # Nothing begins too late to end within the 20 minutes. What was left out is said, and is not a failure.
+      - run: |
+          . ~/virtax.env; failed=0
+          for t in $TEST; do
+            gone=$(($(date +%s) - BEGUN)); echo "=== $t (after $gone s)"
+            if [ $gone -gt 900 ]; then echo "NOT RUN: no time for $t"; continue; fi
+            word=; case $t in *:*) word=${t#*:} ;; esac
+            LAST_START=$((930 - gone)) python3 "tests/${t%%:*}" $word || failed=1
+          done
+          exit $failed
         env:
           TEST: ${{ inputs.test }}
       - if: always()

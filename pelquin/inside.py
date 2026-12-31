@@ -412,6 +412,7 @@ class Debugger:
         self.left, self.outcome = self.frame, None
         outer = list(above(self.frame))
         self.anchor = outer if kind == "out" else [self.frame, *outer]
+        sys.monitoring.register_callback(TOOL, EVENTS.LINE, self.on_line)  # not there yet if it stopped at an error
         sys.monitoring.register_callback(TOOL, EVENTS.PY_RETURN, self.on_end)
         sys.monitoring.register_callback(TOOL, EVENTS.PY_UNWIND, self.on_unwind)
         sys.monitoring.set_events(TOOL, EVENTS.LINE | EVENTS.PY_RETURN | EVENTS.PY_UNWIND)

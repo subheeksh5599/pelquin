@@ -24,7 +24,7 @@ from pelquin.live import inside, made, pelquin, put_in, vx  # noqa: E402
 IMAGE = "docker.io/library/python:3.14-slim"
 LINE = next(i for i, l in enumerate(open(f"{ROOT}/shop/app.py"), 1) if "total = price" in l)
 WHERE = f"/srv/shop/app.py:{LINE}"
-ROUNDS = int(sys.argv[1]) if len(sys.argv) > 1 else 20
+ROUNDS = int(sys.argv[1]) if sys.argv[1:] and sys.argv[1].isdigit() else 20  # other tests import this file, and have words of their own
 LAST_START = float(os.environ.get("LAST_START", 720))  # seconds; no round begins after this, so that a CI job can end well
 SLOWEST = 500
 begun = time.monotonic()

@@ -42,6 +42,22 @@ while True:
     time.sleep(0.01)
 '''
 
+STEPS = r'''
+import time
+def part(n):
+    return 1 / n
+def request():
+    try:
+        answer = part(0)
+    except Exception:
+        answer = "no"
+        answer = answer.upper()
+    return answer
+while True:
+    request()
+    time.sleep(0.01)
+'''
+
 
 class Errors(unittest.TestCase):
     def setUp(self):
@@ -137,6 +153,26 @@ class Errors(unittest.TestCase):
             finally:
                 program.kill()
                 program.wait()
+
+    def test_steps_after_an_error_in_a_program_that_never_had_a_breakpoint(self):
+        with open("/tmp/steps.py", "w") as f:
+            f.write(STEPS)
+        program = subprocess.Popen([sys.executable, "/tmp/steps.py"])
+        try:
+            def there(*words):
+                r = subprocess.run([sys.executable, "-m", "pelquin", str(program.pid), *words], capture_output=True, text=True, cwd="/srv")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return json.loads(r.stdout)
+            there("catch", "--unexpected")
+            there("wait")
+            self.assertEqual(there("hold")["at"]["function"], "part")
+            after = there("step", "over")
+            self.assertEqual((after["state"], after["at"]["function"]), ("held", "request"), after)
+            there("step", "over")
+            self.assertEqual(there("step", "over")["values"]["answer"], "'no'")
+        finally:
+            program.kill()
+            program.wait()
 
     def test_a_handled_error_stops_too(self):
         """Without --unexpected. It is written down here and in the documentation."""

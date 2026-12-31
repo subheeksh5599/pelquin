@@ -15,13 +15,13 @@ def left():
     return [len(vx(kind, "list").strip().splitlines()) - 1 for kind in ("machine", "point", "disk", "network")]
 
 
-def debug(shop, pid, ask, lines):
-    """Runs the command, has mira buy once it is set, types the lines, and gives back what was shown and mira's answer."""
+def debug(shop, pid, ask, lines, do=None):
+    """Runs the command, has mira buy (or does `do`) once it is set, types the lines, and gives back what was shown and the answer."""
     p = subprocess.Popen([sys.executable, "-m", "pelquin.terminal", shop, *ask, "--pid", pid], cwd=f"{HERE}/..", text=True,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     answer = queue.Queue()
 
-    threading.Thread(target=lambda: answer.put(once_armed(shop, pid, lambda: buy(shop, "mira"))), daemon=True).start()
+    threading.Thread(target=lambda: answer.put(once_armed(shop, pid, do or (lambda: buy(shop, "mira")))), daemon=True).start()
     shown, _ = p.communicate("".join(line + "\n" for line in lines), timeout=300)
     print("    | " + shown.replace("\n", "\n    | "), flush=True)
     return shown, answer.get(timeout=60), p.returncode
