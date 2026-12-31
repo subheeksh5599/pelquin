@@ -2,14 +2,29 @@
 import os
 import sys
 import time
+import traceback
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-from pelquin.live import inside, made, put_in, vx  # noqa: E402
+from pelquin import live  # noqa: E402
+from pelquin.live import Failed, inside, pelquin, put_in, vx  # noqa: E402
 
 IMAGE = "docker.io/library/python:3.14-slim"
 APP = "/srv/shop/app.py"
 begun, failed = time.monotonic(), []
+ours = {"machine": [], "point": [], "network": []}  # what this test made, so that it removes that and nothing else
+plainly_made = live.made
+
+
+def made(*words):
+    result = plainly_made(*words)
+    kind = "point" if words[:2] == ("machine", "capture") else words[0] if words[1] == "create" else None
+    if kind in ours:
+        ours[kind].append(result["id"])
+    return result
+
+
+live.made = made  # Pelquin's own functions use it too
 
 BUY = """
 import sys, urllib.error, urllib.request
@@ -26,6 +41,42 @@ def check(what, right, seen=""):
     say(f"{'ok  ' if right else 'FAIL'} {what}" + (f": {seen}" if seen != "" else ""))
     if not right:
         failed.append(what)
+
+
+def clean():
+    for kind, ids in ours.items():
+        for one in reversed(ids):
+            try:
+                if kind == "machine":
+                    vx("machine", "stop", one, "--force", "--wait")
+                vx(kind, "remove", one, *(["--disks", "all"] if kind == "machine" else []))
+            except Failed:
+                pass  # the test has removed it already
+
+
+def run(what):
+    """Runs a test, removes what it made and ends in PASS or FAIL."""
+    try:
+        what()
+    except Exception:
+        traceback.print_exc()
+        failed.append("it broke off")
+    finally:
+        clean()
+    print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
+    sys.exit(bool(failed))
+
+
+def once_armed(shop, pid, do):
+    """Does it as soon as a breakpoint is set in the shop."""
+    for _ in range(300):
+        try:
+            if pelquin(shop, pid, "status")["state"] == "armed":
+                break
+        except Failed:  # Pelquin is not in the program yet, or the machine is paused for a capture
+            pass
+        time.sleep(0.2)
+    return do()
 
 
 def line_of(text):

@@ -153,7 +153,7 @@ python -m pelquin 1 step run
 
 There is no copy here, so `hold` stops the one shop there is. Say it within 10 seconds, or the request goes on. `docker stop pelquin-dev` ends it.
 
-**With virtax.** `vx` must be on your PATH, with `VIRTAX_API` and `VIRTAX_API_KEY` set. The tests make their own machines and networks, and leave some of them behind, so use a cluster made for trying things:
+**With virtax.** `vx` must be on your PATH, with `VIRTAX_API` and `VIRTAX_API_KEY` set. The tests make their own machines and networks and remove them at the end. Use a cluster made for trying things all the same:
 
 ```sh
 python3 tests/on_virtax.py

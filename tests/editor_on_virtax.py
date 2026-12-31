@@ -2,9 +2,8 @@
 import queue
 import sys
 import threading
-import traceback
 
-from shop_on_virtax import buy, check, failed, open_shop, say, sql  # noqa: I001, it finds pelquin
+from shop_on_virtax import buy, check, open_shop, run, say, sql  # noqa: I001, it finds pelquin
 from pelquin.live import made, pelquin, vx
 from test_dap import TOTAL, Editor
 
@@ -53,10 +52,4 @@ def main():
     check("closing the editor early takes the breakpoint back", pelquin(shop, pid, "status")["state"] == "idle" and buy(shop, "ada") == 200)
 
 
-try:
-    main()
-except Exception:
-    traceback.print_exc()
-    failed.append("it broke off")
-print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
-sys.exit(bool(failed))
+run(main)

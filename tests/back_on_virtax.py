@@ -1,10 +1,8 @@
 """Steps back, and stopping at an error, on a real virtax cluster (ci/cluster.sh makes one). Ends in PASS or FAIL."""
-import sys
 import threading
 import time
-import traceback
 
-from shop_on_virtax import APP, buy, check, failed, line_of, open_shop, say, sql  # noqa: I001, it finds pelquin
+from shop_on_virtax import APP, buy, check, line_of, once_armed, open_shop, run, say, sql  # noqa: I001, it finds pelquin
 from pelquin.live import Failed, made, pelquin, stop_in_a_copy, stop_on_error, vx
 from pelquin.session import Session, remove_machine
 
@@ -45,7 +43,7 @@ def spread(times):
 
 
 def steps_back(shop, pid, copies):
-    thread, answer = in_the_back(lambda: (time.sleep(3), buy(shop, "ben"))[1])
+    thread, answer = in_the_back(lambda: once_armed(shop, pid, lambda: buy(shop, "ben")))
     copied = stop_in_a_copy(shop, pid, f"{APP}:{FIRST}", "'ben' in self.path", "stopped", copies)
     thread.join()
     say(f"the copy stands at the line: {copied}")
@@ -94,7 +92,7 @@ def steps_back(shop, pid, copies):
 
 
 def errors(shop, pid, copies):
-    thread, answer = in_the_back(lambda: (time.sleep(3), buy(shop, "mira"))[1])
+    thread, answer = in_the_back(lambda: once_armed(shop, pid, lambda: buy(shop, "mira")))
     copied = stop_on_error(shop, pid, None, "error", copies)
     thread.join()
     say(f"the copy stands at the error: {copied}")
@@ -126,10 +124,4 @@ def main():
     check("only the live machine and its disk are left", [len(t.strip().splitlines()) for t in left.values()] == [2, 1, 2], left)
 
 
-try:
-    main()
-except Exception:
-    traceback.print_exc()
-    failed.append("it broke off")
-print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
-sys.exit(bool(failed))
+run(main)

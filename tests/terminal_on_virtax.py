@@ -3,10 +3,8 @@ import queue
 import subprocess
 import sys
 import threading
-import time
-import traceback
 
-from shop_on_virtax import APP, HERE, buy, check, failed, line_of, open_shop, sql  # noqa: I001, it finds pelquin
+from shop_on_virtax import APP, HERE, buy, check, line_of, once_armed, open_shop, run, sql  # noqa: I001, it finds pelquin
 from pelquin.live import made, pelquin, vx
 
 LINE = line_of("total = price")
@@ -23,16 +21,7 @@ def debug(shop, pid, ask, lines):
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     answer = queue.Queue()
 
-    def customer():
-        for _ in range(300):
-            try:
-                if pelquin(shop, pid, "status")["state"] == "armed":
-                    break
-            except Exception:  # not in the program yet, or paused for the first capture
-                pass
-            time.sleep(0.2)
-        answer.put(buy(shop, "mira"))
-    threading.Thread(target=customer, daemon=True).start()
+    threading.Thread(target=lambda: answer.put(once_armed(shop, pid, lambda: buy(shop, "mira"))), daemon=True).start()
     shown, _ = p.communicate("".join(line + "\n" for line in lines), timeout=300)
     print("    | " + shown.replace("\n", "\n    | "), flush=True)
     return shown, answer.get(timeout=60), p.returncode
@@ -63,10 +52,4 @@ def main():
     check("the live shop is not stopped", pelquin(shop, pid, "status")["state"] == "idle" and buy(shop, "ada") == 200)
 
 
-try:
-    main()
-except Exception:
-    traceback.print_exc()
-    failed.append("it broke off")
-print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
-sys.exit(bool(failed))
+run(main)

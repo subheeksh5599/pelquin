@@ -3,11 +3,9 @@
 Needs `vx` pointed at a cluster (ci/cluster.sh makes one) and ends in PASS or FAIL.
 """
 import json
-import sys
 import threading
-import traceback
 
-from shop_on_virtax import APP, IMAGE, check, failed, line_of, open_shop as open_the_shop, say, sql
+from shop_on_virtax import APP, IMAGE, check, line_of, open_shop as open_the_shop, run, say, sql
 from pelquin.session import remove_machine
 from pelquin.live import copy, capture, inside, made, pelquin, stop_in_a_copy, vx  # noqa: F401
 
@@ -110,16 +108,6 @@ def main():
     at = pelquin(again, pid, "view")
     check("going back to the line gives the line and the first value again",
           at["at"]["line"] == LINE and at["values"]["discount"] == "Decimal('15')" and sql(again, count) == "0", at["values"]["discount"])
-
-
-def run(what):
-    try:
-        what()
-    except Exception:
-        traceback.print_exc()
-        failed.append("it broke off")
-    print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
-    sys.exit(bool(failed))
 
 
 if __name__ == "__main__":
