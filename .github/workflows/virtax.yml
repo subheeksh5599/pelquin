@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       test:
-        description: The file in tests/ to run
+        description: The files in tests/ to run, one after the other
         default: on_virtax.py
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: ci/cluster.sh
-      - run: . ~/virtax.env && python3 "tests/$TEST"
+      - run: . ~/virtax.env; failed=0; for t in $TEST; do echo "=== $t"; python3 "tests/$t" || failed=1; done; exit $failed
         env:
           TEST: ${{ inputs.test }}
       - if: always()

@@ -4,6 +4,7 @@ Before each step virtax captures the copy, memory and disks at one instant. A st
 latest of those points and goes on there, so the program, its files and its database are all as they were.
 """
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from .live import Failed, capture, copy, inside, pelquin, vx
 
@@ -102,6 +103,36 @@ class Session:
             remove_machine(left)
             self.made.discard(left)
         return self.view()
+
+    def attempt(self, changes, at_once=3):
+        """Tries each change, a (name, expression), in a copy of its own, runs the function to its end there and tells how it ended.
+
+        The copy that stands at the line stays as it is, and the others are removed.
+        """
+        if self.finished:
+            raise Failed("the request has run to its end; go back first")
+        self.count += 1
+        name = f"{self.name}-try-{self.count}"
+        point = capture_now(self.machine, name)
+
+        def one(number, change):
+            other = None
+            try:
+                other = copy(point, f"{name}-{number}", self.network)
+                there = Session(other, self.pid, self.network, name)
+                if change:
+                    there.change(*change)
+                return there.ask("step", "out").get("outcome") or {}
+            except Failed as error:
+                return {"failed": str(error)}
+            finally:
+                if other:
+                    remove_machine(other)
+        try:
+            with ThreadPoolExecutor(at_once) as pool:
+                return list(pool.map(one, range(len(changes)), changes))
+        finally:
+            vx("point", "remove", point)
 
     def close(self):
         """Removes what this session made. A second call does nothing."""

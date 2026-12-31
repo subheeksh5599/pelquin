@@ -12,6 +12,7 @@ import shlex
 import signal
 import sys
 import threading
+import time
 import traceback
 
 from pelquin import live
@@ -25,6 +26,7 @@ class Virtax:
 
     def __init__(self, machine, pid, network, name="pelquin"):
         self.machine, self.pid, self.network, self.name = machine, pid, network, name
+        self.first = None                    # the capture taken before anybody waits
 
     def ask(self, *words):
         return live.pelquin(self.machine, self.pid, *words)
@@ -32,6 +34,13 @@ class Virtax:
     def prepare(self):
         import pelquin.session  # noqa: F401  if it cannot be loaded, say so before anything is armed
         live.put_in(self.machine)
+        self.first = live.prepare(self.machine, self.name)
+
+    def forget(self):
+        """Removes the first capture. Called at the end, whether or not a copy was made."""
+        first, self.first = self.first, None
+        if first:
+            live.vx("point", "remove", first)
 
     def copy(self):
         """Copies the machine while the request stands at the line, and returns the copy and a way to clean up."""
@@ -39,6 +48,7 @@ class Virtax:
         point = live.capture(self.machine, self.name)
         copied = None
         try:
+            time.sleep(live.SETTLE)
             copied = live.copy(point, self.name, self.network)
             session = Session(copied, self.pid, self.network, self.name)
             state = live.pelquin(copied, self.pid, "status")
@@ -411,6 +421,11 @@ class Adapter:
                 self.clean()
             except Exception as error:
                 self.say(f"The copy could not be removed: {plain(error)}", "stderr")
+        if self.live:
+            try:
+                self.live.forget()
+            except Exception as error:
+                self.say(f"The first capture could not be removed: {plain(error)}", "stderr")
 
 
 def plain(error):

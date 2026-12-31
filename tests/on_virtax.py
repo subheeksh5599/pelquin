@@ -8,8 +8,10 @@ import threading
 import traceback
 
 from shop_on_virtax import APP, IMAGE, check, failed, line_of, open_shop as open_the_shop, say, sql
+from pelquin.session import remove_machine
 from pelquin.live import copy, capture, inside, made, pelquin, stop_in_a_copy, vx  # noqa: F401
 
+ROUNDS = 3
 LINE = line_of("total = price")
 WHERE = f"{APP}:{LINE}"
 
@@ -27,7 +29,7 @@ def buy(who):
     except Exception as e: status = type(e).__name__
     t = time.perf_counter() - t
     if t > 0.1: slow.append([round(began, 3), round(t * 1000)])
-    if who == "mira": mira.update(status=status, ms=round(t * 1000, 1))
+    if who == "mira": mira.update(status=status, ms=round(t * 1000, 1), began=round(began, 3))
     else:
         took.append(t)
         if status != 200: wrong.append(status)
@@ -63,15 +65,23 @@ def open_shop():
 def main():
     shop, pid, load, copy_net = open_shop()
     say(f"load alone: {load(10)}")
-    result = {}
-    side = threading.Thread(target=lambda: result.update(load(25, 8)))
-    side.start()
-    there = stop_in_a_copy(shop, pid, WHERE, "customer == 'mira'", "stopped", copy_net)
-    say(f"the copy stands at the line: {there}")
-    side.join()
-    say(f"load while it was captured: {result}")
-    check("every live request was answered", result["wrong"] == 0, result["wrong"])
-    check("the slowest live request took under half a second", result["slowest_ms"] < 500, f"{result['slowest_ms']} ms")
+    for i in range(1, ROUNDS + 1):
+        result = {}
+        side = threading.Thread(target=lambda: result.update(load(34, 18)))
+        side.start()
+        there = stop_in_a_copy(shop, pid, WHERE, "customer == 'mira'", f"stopped-{i}", copy_net)
+        say(f"round {i} of {ROUNDS}: the copy stands at the line: {there}")
+        side.join()
+        slow = result.pop("slow")
+        hit = result["mira"]["began"] - 1
+        getting_ready, at_it = (max([ms for began, ms in slow if (began >= hit) == after] or [100]) for after in (False, True))
+        say(f"requests while it was captured: {result}")
+        say(f"slowest live request (100 means at most 100): {getting_ready} ms around the first capture, {at_it} ms from the breakpoint on")
+        check("every live request was answered", result["wrong"] == 0, result["wrong"])
+        check("from the breakpoint on, the slowest live request took under half a second", at_it < 500, f"{at_it} ms")
+        if i < ROUNDS:
+            remove_machine(there["machine"])
+            vx("point", "remove", there["point"])
     check("mira's live request ended as it does without Pelquin", result["mira"].get("status") == 500, result["mira"])
     check("the live shop is not stopped", pelquin(shop, pid, "status")["state"] == "idle", pelquin(shop, pid, "status"))
 

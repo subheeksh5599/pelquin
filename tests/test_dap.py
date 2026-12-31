@@ -45,6 +45,9 @@ class DockerShop:
     def prepare(self):
         self.ask("status") if docker("exec", self.machine, "test", "-e", "/run/pelquin/1.sock").returncode == 0 else None
 
+    def forget(self):
+        pass
+
     def copy(self):
         self.ask("hold")
         return self, self.close

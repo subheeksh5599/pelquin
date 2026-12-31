@@ -92,6 +92,7 @@ class Debugger:
         self.note = None
         self.last = None             # the frame whose end is the end of the request
         self.mode = self.anchor = None
+        self.left = self.outcome = None  # the frame a step started in, and how it ended if it has
         self.born = None             # what virtax said this machine was when the request stopped
         self.answer = None           # where the answer to a running step goes
         self.reached = threading.Event()
@@ -300,6 +301,8 @@ class Debugger:
                  for f in (self.frame, *above(self.frame)) if is_program(f)]
         seen = {"state": "held", "at": stack[0], "stack": stack,
                 "values": {k: short(v) for k, v in self.frame.f_locals.items()}}
+        if self.outcome:
+            seen["outcome"] = self.outcome  # of the function that the last step started in
         if self.error:
             seen["raised"] = {"type": type(self.error).__name__, "text": str(self.error)}
         return seen
@@ -317,10 +320,11 @@ class Debugger:
         if kind not in ("over", "into", "out", "run"):
             raise Refused(f"no such step: {kind}")
         self.answer, self.mode, self.error = answer, kind, None
+        self.left, self.outcome = self.frame, None
         outer = list(above(self.frame))
         self.anchor = outer if kind == "out" else [self.frame, *outer]
         sys.monitoring.register_callback(TOOL, EVENTS.PY_RETURN, self.on_end)
-        sys.monitoring.register_callback(TOOL, EVENTS.PY_UNWIND, self.on_end)
+        sys.monitoring.register_callback(TOOL, EVENTS.PY_UNWIND, self.on_unwind)
         sys.monitoring.set_events(TOOL, EVENTS.LINE | EVENTS.PY_RETURN | EVENTS.PY_UNWIND)
         sys.monitoring.restart_events()
 
@@ -332,14 +336,24 @@ class Debugger:
             self.stand(frame)
 
     def on_end(self, code, offset, value):
-        if self.last is None or sys._getframe(1) is not self.last or threading.get_ident() != self.thread:
+        self.ended(sys._getframe(1), {"returned": value})
+
+    def on_unwind(self, code, offset, error):
+        self.ended(sys._getframe(1), {"raised": error})
+
+    def ended(self, frame, how):
+        if self.last is None or threading.get_ident() != self.thread:
+            return
+        if frame is self.left:
+            self.outcome = {k: short(v) for k, v in how.items()}
+        if frame is not self.last:
             return
         sys.monitoring.set_events(TOOL, 0)
-        answer = self.answer
+        answer, outcome = self.answer, self.outcome
         self.clear()
         self.note = "the request ran to its end"
         if answer:
-            answer.put({"state": "finished"})
+            answer.put({"state": "finished", **({"outcome": outcome} if outcome else {})})
 
 
 debugger = None

@@ -74,7 +74,9 @@ class Breakpoint(unittest.TestCase):
         self.assertEqual(ask("hold")["values"]["discount"], "Decimal('15')")
         ask("change", "discount", "Decimal('0.15')")
         self.assertEqual(ask("step", "over")["values"]["total"], "Decimal('187.00')")
-        self.assertEqual(ask("step", "run"), {"state": "finished"})
+        done = ask("step", "run")
+        self.assertEqual(done["state"], "finished")
+        self.assertIn("'total': '187.00'", done["outcome"]["returned"])
         status, answer = mira.end()
         self.assertEqual((status, answer["total"]), (200, "187.00"))
         self.assertEqual(orders("mira"), before + ["187.00"])
@@ -85,9 +87,20 @@ class Breakpoint(unittest.TestCase):
         ask("wait")
         ask("hold")
         self.assertEqual(ask("step", "into")["at"]["function"], "checkout")
-        self.assertEqual(ask("step", "out")["at"]["function"], "do_POST")
+        seen = ask("step", "out")
+        self.assertEqual(seen["at"]["function"], "do_POST")
+        self.assertIn("'total': '220.00'", seen["outcome"]["returned"])
         ask("step", "run")
         self.assertEqual(ada.end()[0], 200)
+
+    def test_a_function_that_fails_says_how(self):
+        ask("break", f"{APP}:{TOTAL}", "--if", "customer == 'mira'")
+        mira = Buying("mira")
+        ask("wait")
+        ask("hold")
+        self.assertIn("CheckViolation", ask("step", "out")["outcome"]["raised"])
+        ask("step", "run")
+        self.assertEqual(mira.end()[0], 500)
 
     def test_step_over_does_not_enter_the_call(self):
         ask("break", f"{APP}:{CALL}")

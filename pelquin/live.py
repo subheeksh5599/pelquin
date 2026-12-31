@@ -7,6 +7,7 @@ import os
 import subprocess
 import time
 
+SETTLE = 1.5  # seconds before a copy of a live machine starts: right after a capture the machine needs the processors
 HERE = os.path.dirname(os.path.realpath(__file__))
 
 
@@ -57,16 +58,34 @@ def copy(point, name, network):
                 "--egress", "eth0=none", "--wait")["id"]
 
 
+def prepare(machine, name):
+    """A first capture, taken when the breakpoint is set and before anybody waits at it.
+
+    The first one writes all of the machine's memory. Later ones write only what changed since.
+    """
+    point = capture(machine, f"{name}-before")
+    vx("point", "wait", point)
+    return point
+
+
 def stop_in_a_copy(machine, pid, where, condition, name, network, wait=60):
     """Sets the breakpoint, waits for a request to reach it, and returns the copy that stands there."""
-    pelquin(machine, pid, "break", where, *(["--if", condition] if condition else []))
-    return copy_when_stopped(machine, pid, name, network, wait)
+    first = prepare(machine, name)
+    try:
+        pelquin(machine, pid, "break", where, *(["--if", condition] if condition else []))
+        return copy_when_stopped(machine, pid, name, network, wait)
+    finally:
+        vx("point", "remove", first)
 
 
 def stop_on_error(machine, pid, kind, name, network, wait=60):
     """Waits for an error that has not stopped a request before, and returns the copy that stands at the line it hit."""
-    pelquin(machine, pid, "catch", *(["--type", kind] if kind else []))
-    return copy_when_stopped(machine, pid, name, network, wait)
+    first = prepare(machine, name)
+    try:
+        pelquin(machine, pid, "catch", *(["--type", kind] if kind else []))
+        return copy_when_stopped(machine, pid, name, network, wait)
+    finally:
+        vx("point", "remove", first)
 
 
 def copy_when_stopped(machine, pid, name, network, wait):
@@ -74,6 +93,7 @@ def copy_when_stopped(machine, pid, name, network, wait):
     asked = time.perf_counter()
     point = capture(machine, name)
     took = time.perf_counter() - asked
+    time.sleep(SETTLE)
     there = copy(point, name, network)
     state = pelquin(there, pid, "status")
     if state["state"] != "held":
