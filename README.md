@@ -4,6 +4,7 @@
 
 ### Put a breakpoint in your live server. It stops in a copy, and the live one goes on.
 
+[![tests](https://github.com/subheeksh5599/pelquin/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/subheeksh5599/pelquin/actions/workflows/tests.yml)
 ![runs on virtax](https://img.shields.io/badge/runs%20on-virtax-0B2821)
 ![Python 3.14](https://img.shields.io/badge/debugs-Python%203.14-3776AB)
 ![live requests failed: 0 of 88,000](https://img.shields.io/badge/live%20requests%20failed-0%20of%2088%2C000-2ecc71)
