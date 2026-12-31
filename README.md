@@ -1,6 +1,6 @@
 <div align="center">
 
-# STOP HERE
+# SIDESTOP
 
 ### Put a breakpoint in your live server. It stops in a copy, and your users never notice.
 
@@ -12,7 +12,7 @@
 
 </div>
 
-Stop Here is a debugger for live systems. When a request reaches the line you chose, it copies the whole running system: the app, its database and the connections between them. The live system goes on. The copy stays at that line, with a real debugger attached.
+Sidestop is a debugger for live systems. Your server keeps running, and the stop happens on the side. When a request reaches the line you chose, it copies the whole running system: the app, its database and the connections between them. The live system goes on. The copy stays at that line, with a real debugger attached.
 
 > **Nothing here runs yet.** This README describes the design. The [status table](#status) changes only when a test passes.
 
@@ -82,7 +82,7 @@ With several machines, all of them are captured at one moment. The copies get a 
 
 ## Why it needs virtax
 
-| What Stop Here needs | What virtax gives |
+| What Sidestop needs | What virtax gives |
 |---|---|
 | A copy that can run on, not only be looked at | A [point](https://docs.virtax.dev/concepts/points) holds the memory and disks of a running machine. An ordinary Linux [`fork`](https://man7.org/linux/man-pages/man2/fork.2.html) brings only one thread along |
 | A live system that hardly waits | A capture holds the machine still for an instant, and the machine runs on |
@@ -127,6 +127,6 @@ These come from the design and will stay true once it is built:
 
 ## Other tools and earlier research
 
-[Dynatrace Live Debugger](https://docs.dynatrace.com/docs/observe/application-observability/live-debugger) and similar tools show values from live code without stopping it. They fit when one value answers the question. Stop Here is for when you need to go on from the line and see what happens next.
+[Dynatrace Live Debugger](https://docs.dynatrace.com/docs/observe/application-observability/live-debugger) and similar tools show values from live code without stopping it. They fit when one value answers the question. Sidestop is for when you need to go on from the line and see what happens next.
 
 The ideas behind it are older. [Halting a distributed program](https://minds.wisc.edu/items/7db9610b-c84a-426a-8bda-0855f78fd04a) in a consistent state was studied in 1988, and [stepping backwards with virtual machines](https://usenix.org/conference/2005-usenix-annual-technical-conference/debugging-operating-systems-time-traveling) in 2005.
