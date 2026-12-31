@@ -52,4 +52,5 @@ def main():
     check("the live shop is not stopped", pelquin(shop, pid, "status")["state"] == "idle" and buy(shop, "ada") == 200)
 
 
-run(main)
+if __name__ == "__main__":
+    run(main)

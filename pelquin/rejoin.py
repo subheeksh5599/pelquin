@@ -13,7 +13,7 @@ import socket
 import struct
 import sys
 
-ADD_TUNNEL, SET_ADDRESS, SET_PEER, SET_FLAGS, GET_FLAGS = 0x89F1, 0x8916, 0x8918, 0x8914, 0x8913
+ADD_TUNNEL, CHANGE_TUNNEL, SET_ADDRESS, SET_PEER, SET_FLAGS, GET_FLAGS = 0x89F1, 0x89F3, 0x8916, 0x8918, 0x8914, 0x8913
 UP, IPIP = 0x1, 4
 
 
@@ -28,6 +28,9 @@ def join(old, new, peers):
             header = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 0, 0, 0x4000, 64, IPIP, 0, socket.inet_aton(new), socket.inet_aton(peer_new))
             parm = bytearray(struct.pack("=16siHHII", name, 0, 0, 0, 0, 0) + header)
             where = (ctypes.c_char * len(parm)).from_buffer(parm)
+            if name.decode() in (n for _, n in socket.if_nameindex()):  # a copy of a copy has it, with that one's addresses
+                fcntl.ioctl(s, CHANGE_TUNNEL, struct.pack("16sP16x", name, ctypes.addressof(where)))
+                continue
             fcntl.ioctl(s, ADD_TUNNEL, struct.pack("16sP16x", b"tunl0", ctypes.addressof(where)))
             fcntl.ioctl(s, SET_ADDRESS, struct.pack("16s16s8x", name, address(old)))
             fcntl.ioctl(s, SET_PEER, struct.pack("16s16s8x", name, address(peer_old)))

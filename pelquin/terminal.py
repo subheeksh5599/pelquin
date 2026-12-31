@@ -2,6 +2,7 @@
 
     python3 -m pelquin.terminal MACHINE FILE:LINE --if "customer == 'mira'"
     python3 -m pelquin.terminal MACHINE --error
+    python3 -m pelquin.terminal MACHINE FILE:LINE --with DATABASE_MACHINE
 
 It needs `vx` on the PATH and pointed at a cluster. What it makes is removed at the end.
 """
@@ -129,7 +130,7 @@ def take_back(machine):
 def run(machine, ask, what, read_file):
     clean = None
     try:
-        print("Getting ready: a first capture, so that the one at the breakpoint is short.")
+        print("Getting ready: a first capture, so that the one at the breakpoint is shorter.")
         machine.prepare()
         machine.ask(*ask)
         try:
@@ -159,6 +160,8 @@ def main():
     p.add_argument("--if", dest="condition", help="stop only when this Python expression is true there")
     p.add_argument("--error", nargs="?", const="", metavar="TYPE", help="stop at the first error instead, or the first of a type")
     p.add_argument("--pid", type=int, default=1, help="the Python program's process in the machine (1)")
+    p.add_argument("--with", dest="others", action="append", default=[], metavar="MACHINE",
+                   help="a machine to capture at the same moment, such as the database's; may be given again")
     p.add_argument("--network", help="a network for the copies; one is made and removed if you name none")
     a = p.parse_args()
     if (a.where is None) == (a.error is None) or (a.condition and not a.where):
@@ -171,7 +174,7 @@ def main():
     own = None
     try:
         network = a.network or (own := live.made("network", "create", "--name", name)["id"])
-        machine = Virtax(a.machine, a.pid, network, name)
+        machine = Virtax(a.machine, a.pid, network, name, a.others)
         run(machine, ask, what, lambda path: live.inside(a.machine, "cat", path))
     except live.Failed as error:
         sys.exit(plain(error))

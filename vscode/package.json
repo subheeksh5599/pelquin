@@ -23,6 +23,7 @@
               "machine": { "type": "string", "description": "The id of the live virtax machine." },
               "pid": { "type": "number", "description": "The process id of the Python program in that machine." },
               "network": { "type": "string", "description": "The id of the virtax network the copies are put on." },
+              "with": { "type": "array", "items": { "type": "string" }, "description": "Machines to capture at the same moment, such as the one with the database." },
               "copyName": { "type": "string", "description": "What the copies are called.", "default": "pelquin" },
               "pathMappings": {
                 "type": "array",

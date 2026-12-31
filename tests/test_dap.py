@@ -36,7 +36,7 @@ def ask(shop, *words):
 class DockerShop:
     """Stands where dap.Virtax stands. The shop in the container is both the live program and its own copy."""
 
-    def __init__(self, machine, pid, network, name):
+    def __init__(self, machine, pid, network, name, others=()):
         self.machine = machine
 
     def ask(self, *words):

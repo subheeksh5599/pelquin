@@ -378,10 +378,11 @@ def main():
     return bad
 
 
-try:
-    failed = main()
-except Exception:
-    traceback.print_exc()
-    failed = ["it broke off"]
-print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
-sys.exit(bool(failed))
+if __name__ == "__main__":
+    try:
+        failed = main()
+    except Exception:
+        traceback.print_exc()
+        failed = ["it broke off"]
+    print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
+    sys.exit(bool(failed))

@@ -28,6 +28,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .live import HERE, Failed, inside, made, vx
+from .session import Session, once_it_runs, remove_machine
 
 SETTLE = 1.5  # seconds before the copies start: right after a capture the live machines need the processors to catch up
 HELD_AT_MOST = 3.0  # seconds; then the live machines go on and the breakpoint is lost
@@ -109,18 +110,24 @@ def capture_together(machines, name, paused=lambda: None):
     return points, steps
 
 
-def start_copies(points, name, network):
+def start_copies(points, name, network, settle=SETTLE):
     """A machine from each point, on the copies' own network and with no way out."""
-    time.sleep(SETTLE)
+    time.sleep(settle)
+    copies = []
 
     def one(point, i):
         vx("point", "wait", point)
         disks = made("point", "get", point)["disks"]
         boot = made("disk", "copy", next(d["disk"] for d in disks if d["name"] == "boot"), "--name", f"{name}-{i}-boot")["id"]
         vx("disk", "wait", boot)
-        return made("machine", "create", boot, "--point", point, "--name", f"{name}-{i}", "--net", f"eth0={network}",
-                    "--egress", "eth0=none", "--wait")["id"]
-    return each(one, points, range(len(points)))
+        copies.append(made("machine", "create", boot, "--point", point, "--name", f"{name}-{i}", "--net", f"eth0={network}",
+                           "--egress", "eth0=none", "--wait")["id"])
+        return copies[-1]
+    try:
+        return each(one, points, range(len(points)))
+    except Failed:
+        remove(copies, [])  # one alone is of no use
+        raise
 
 
 def rejoin(copies, old):
@@ -145,3 +152,42 @@ def remove(copies, points):
     if copies:
         each(one, copies)
     drop_points(points)
+
+
+class Together(Session):
+    """A session in the copies of several machines. The first runs the program; steps, steps back and tries take all along."""
+
+    def __init__(self, machines, pid, network, name, old):
+        super().__init__(tuple(machines), pid, network, name)
+        self.old = old  # the addresses the live machines have
+
+    @property
+    def machine(self):
+        return self.here[0]
+
+    def fork(self, here):
+        return Together(here, self.pid, self.network, self.name, self.old)
+
+    def capture_here(self, name):
+        for machine in self.here:
+            once_it_runs(inside, machine, "true")  # not while an earlier capture still holds it
+        return tuple(capture_together(self.here, name)[0])
+
+    def start(self, points, name):
+        copies = start_copies(points, name, self.network, settle=0)
+        try:
+            rejoin(copies, self.old)
+        except Failed:
+            self.discard(copies)
+            raise
+        return tuple(copies)
+
+    def discard(self, here):
+        each(remove_machine, here)
+
+    def ready(self, points):
+        each(lambda p: vx("point", "wait", p), points)
+
+    def drop(self, points):
+        for point in points:
+            vx("point", "remove", point)

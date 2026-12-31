@@ -22,60 +22,68 @@ TAKEN = "The copy is already made. A new breakpoint needs a new debug session."
 
 
 class Virtax:
-    """The live machine and its copy. The tests put the shop in Docker in the place of this."""
+    """The live machine and its copy. The tests put the shop in Docker in the place of this.
 
-    def __init__(self, machine, pid, network, name="pelquin"):
+    `others` are machines that are captured at the same moment, such as the one with the database.
+    """
+
+    def __init__(self, machine, pid, network, name="pelquin", others=()):
         self.machine, self.pid, self.network, self.name = machine, pid, network, name
-        self.first = None                    # the capture taken before anybody waits
+        self.all = [machine, *others]
+        self.first = []                      # the captures taken before anybody waits
 
     def ask(self, *words):
         return live.pelquin(self.machine, self.pid, *words)
 
     def prepare(self):
-        import pelquin.session  # noqa: F401  if it cannot be loaded, say so before anything is armed
+        from pelquin import together
         live.put_in(self.machine)
-        self.first = live.prepare(self.machine, self.name)
+        self.addresses = [together.address(m) for m in self.all] if self.all[1:] else []
+        self.first = together.prepare(self.all, self.name)
 
     def forget(self):
-        """Removes the first capture. Called at the end, whether or not a copy was made."""
-        first, self.first = self.first, None
-        if first:
-            live.vx("point", "remove", first)
+        """Removes the first captures. Called at the end, whether or not a copy was made."""
+        while self.first:
+            live.vx("point", "remove", self.first.pop())
 
     def copy(self):
-        """Copies the machine while the request stands at the line, and returns the copy and a way to clean up."""
+        """Copies the machines while the request stands at the line, and returns the copy and a way to clean up."""
+        from pelquin import together
         from pelquin.session import Session
-        point = live.capture(self.machine, self.name)
-        copied = None
+        points, copies = [], []
         try:
-            time.sleep(live.SETTLE)
-            copied = live.copy(point, self.name, self.network)
-            session = Session(copied, self.pid, self.network, self.name)
-            state = live.pelquin(copied, self.pid, "status")
+            if self.all[1:]:
+                points, _ = together.capture_together(self.all, self.name)
+                copies = together.start_copies(points, self.name, self.network)
+                together.rejoin(copies, self.addresses)
+                session = together.Together(copies, self.pid, self.network, self.name, self.addresses)
+            else:
+                points = [live.capture(self.machine, self.name)]
+                time.sleep(live.SETTLE)
+                copies = [live.copy(points[0], self.name, self.network)]
+                session = Session(copies[0], self.pid, self.network, self.name)
+            state = session.ask("status")
             if state["state"] != "held":
                 raise live.Failed(f"the copy does not stand at the line: {state}")
         except Exception:
-            self.remove(point, copied)
+            self.remove(points, copies)
             raise
-        return session, lambda: self.remove(point, copied, session)
+        return session, lambda: self.remove(points, copies, session)
 
     @staticmethod
-    def remove(point, copied, session=None):
+    def remove(points, copies, session=None):
         """Removes every copy, those of the steps back too: they hold the live system's data."""
         from pelquin.session import remove_machine
-        try:
+        todo = [*([session.close] if session else []), *(lambda c=c: remove_machine(c) for c in copies),
+                *(lambda p=p: live.vx("point", "remove", p) for p in points)]
+        failed = None
+        for one in todo:                     # one that fails does not keep the others
             try:
-                if session:
-                    session.close()
-            finally:
-                if copied:
-                    remove_machine(copied)
-        finally:
-            try:
-                live.vx("point", "remove", point)
+                one()
             except live.Failed as error:
-                if "no such" not in str(error).lower() and "not found" not in str(error).lower():
-                    raise
+                failed = error
+        if failed:
+            raise failed
 
 
 class Refused(Exception):
@@ -191,7 +199,7 @@ class Adapter:
             take_environment(a["envFile"])
         self.maps = [(os.path.normpath(os.path.expanduser(m["localRoot"])), posixpath.normpath(m["remoteRoot"]))
                      for m in a.get("pathMappings") or []]
-        self.live = self.make(str(a["machine"]), int(a["pid"]), str(a["network"]), str(a.get("copyName") or "pelquin"))
+        self.live = self.make(str(a["machine"]), int(a["pid"]), str(a["network"]), str(a.get("copyName") or "pelquin"), a.get("with") or [])
         self.live.prepare()
         return {}, lambda: self.event("initialized")
 

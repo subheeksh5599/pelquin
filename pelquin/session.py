@@ -56,12 +56,35 @@ def remove_machine(machine):
 class Session:
     """`machine` is always the machine that stands at the line now. The one given is not removed by close()."""
 
-    def __init__(self, machine, pid, network, name):
-        self.machine, self.pid, self.network, self.name = machine, pid, network, name
+    def __init__(self, here, pid, network, name):
+        self.here = here     # what stands at the line: a machine, and for several machines see together.Together
+        self.pid, self.network, self.name = pid, network, name
         self.points = []     # one before each step that was not taken back, the latest last
-        self.made = set()    # machines that this session started
+        self.made = set()    # what this session started
         self.count = 0
         self.finished = False
+
+    @property
+    def machine(self):
+        return self.here
+
+    def fork(self, here):
+        return Session(here, self.pid, self.network, self.name)
+
+    def capture_here(self, name):
+        return capture_now(self.here, name)
+
+    def start(self, point, name):
+        return copy(point, name, self.network)
+
+    def discard(self, here):
+        remove_machine(here)
+
+    def ready(self, point):
+        vx("point", "wait", point)
+
+    def drop(self, point):
+        vx("point", "remove", point)
 
     def ask(self, *words):
         return once_it_runs(pelquin, self.machine, self.pid, *words)
@@ -83,7 +106,7 @@ class Session:
         if len(self.points) >= MOST:
             raise Failed(f"{MOST} steps are kept, which is as many as there is room for; go back, or close this and start again")
         self.count += 1
-        self.points.append(capture_now(self.machine, f"{self.name}-before-{self.count}"))
+        self.points.append(self.capture_here(f"{self.name}-before-{self.count}"))
         seen = self.ask("step", kind)
         self.finished = seen["state"] == "finished"
         return seen
@@ -93,14 +116,14 @@ class Session:
         if not self.points:
             raise Failed("there is no step to take back")
         self.count += 1
-        before = copy(self.points[-1], f"{self.name}-back-{self.count}", self.network)
-        left, self.machine, self.finished = self.machine, before, False
+        before = self.start(self.points[-1], f"{self.name}-back-{self.count}")
+        left, self.here, self.finished = self.here, before, False
         self.made.add(before)
-        vx("point", "remove", self.points.pop())
+        self.drop(self.points.pop())
         if left in self.made:
             for point in self.points:  # those not in the pool yet would be lost with the machine
-                vx("point", "wait", point)
-            remove_machine(left)
+                self.ready(point)
+            self.discard(left)
             self.made.discard(left)
         return self.view()
 
@@ -113,13 +136,13 @@ class Session:
             raise Failed("the request has run to its end; go back first")
         self.count += 1
         name = f"{self.name}-try-{self.count}"
-        point = capture_now(self.machine, name)
+        point = self.capture_here(name)
 
         def one(number, change):
             other = None
             try:
-                other = copy(point, f"{name}-{number}", self.network)
-                there = Session(other, self.pid, self.network, name)
+                other = self.start(point, f"{name}-{number}")
+                there = self.fork(other)
                 if change:
                     there.change(*change)
                 return there.ask("step", "out").get("outcome") or {}
@@ -127,19 +150,19 @@ class Session:
                 return {"failed": str(error)}
             finally:
                 if other:
-                    remove_machine(other)
+                    self.discard(other)
         try:
             with ThreadPoolExecutor(at_once) as pool:
                 return list(pool.map(one, range(len(changes)), changes))
         finally:
-            vx("point", "remove", point)
+            self.drop(point)
 
     def close(self):
         """Removes what this session made. A second call does nothing."""
         while self.made:
-            machine = next(iter(self.made))
-            remove_machine(machine)
-            self.made.discard(machine)
+            one = next(iter(self.made))
+            self.discard(one)
+            self.made.discard(one)
         while self.points:
-            vx("point", "remove", self.points[-1])
+            self.drop(self.points[-1])
             self.points.pop()
