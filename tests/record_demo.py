@@ -12,11 +12,12 @@ import subprocess
 import threading
 import time
 
-from shop_on_virtax import APP, HERE, check, line_of, once_armed, open_shop, run, say  # noqa: I001, it finds pelquin
-from pelquin.live import made, vx
+from shop_on_virtax import HERE, check, once_armed, run, say  # noqa: I001, it finds pelquin
+import two_on_virtax as two
+from pelquin.live import vx
 
 OUT = f"{HERE}/../demo/pelquin.cast"
-COUNT = '''vx machine exec $SHOP -- psql -U postgres -h /run/postgresql shop -c "SELECT count(*) FROM orders WHERE customer = 'mira'"'''
+COUNT = '''vx machine exec $DATABASE -- psql -U postgres -h /run/postgresql shop -c "SELECT count(*) FROM orders WHERE customer = 'mira'"'''
 ORDER = """import sys, urllib.request as u, urllib.error as e
 try: print(u.urlopen(u.Request('http://127.0.0.1:8000/checkout?customer=%s&product=%s' % tuple(sys.argv[1:]), method='POST'), timeout=60).read().decode())
 except e.HTTPError as x: print('HTTP', x.code, x.read().decode())
@@ -51,17 +52,17 @@ class Cast:
 
 def main():
     faulthandler.dump_traceback_later(300, exit=True)  # say where it is stuck instead of using up the time of a CI job
-    live = made("network", "create", "--name", "live")["id"]
-    shop, pid = open_shop(live)
+    live = two.Live()
+    shop, pid = live.shop, live.pid
     vx("machine", "fs", "write", shop, "/order.py", data=ORDER.encode())
-    os.environ["SHOP"] = shop
+    os.environ["SHOP"], os.environ["DATABASE"] = shop, live.database
     os.chdir(f"{HERE}/..")
     cast = Cast()
-    cast.out("\x1b[2m# A live shop on virtax. Checkout fails for one customer, mira.\x1b[0m\n")
+    cast.out("\x1b[2m# A live shop on virtax, with its database on a second machine. Checkout fails for one customer, mira.\x1b[0m\n")
     cast.command(BUY)
     if "HTTP 500" not in cast.events[-1][2]:
         raise SystemExit(f"FAIL: her first order should fail with HTTP 500: {cast.events[-1][2]}")
-    debug = f"""python3 -m pelquin.terminal $SHOP {APP}:{line_of('total = price')} --if "customer == 'mira'" --pid {pid}"""
+    debug = f"""python3 -m pelquin.terminal $SHOP {two.WHERE} --if "customer == 'mira'" --with $DATABASE{"" if pid == "1" else f" --pid {pid}"}"""
     cast.out("\x1b[2m# She tries again once the breakpoint is set, from another terminal:  " + BUY + " > mira.txt\x1b[0m\n")
     cast.prompt(debug)
     side = threading.Thread(target=lambda: once_armed(shop, pid, lambda: (time.sleep(2), subprocess.run(BUY + " > mira.txt", shell=True, stdin=subprocess.DEVNULL))))
