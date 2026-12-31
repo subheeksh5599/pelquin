@@ -426,10 +426,10 @@ All times, from every run, are in [what was measured](docs/measured.md).
 |---|---|---|
 | [`test_breakpoint.py`](tests/test_breakpoint.py) | 11 | Stopping, stepping, changing, faking, and letting go |
 | [`test_servers.py`](tests/test_servers.py) | 10 | gunicorn and uvicorn, several processes, not as root, and leaving |
-| [`test_errors.py`](tests/test_errors.py) | 9 | Stop on error |
+| [`test_errors.py`](tests/test_errors.py) | 10 | Stop on error |
 | [`test_dap.py`](tests/test_dap.py) | 8 | The editor's protocol, and editors that die |
 | [`test_cli.py`](tests/test_cli.py) | 4 | The command, and packing the extension |
-| **Total** | **42** | |
+| **Total** | **43** | |
 
 It also runs [a whole terminal session](tests/test_terminal.py), and [50 requests a second with a breakpoint every two seconds](tests/load.py).
 

@@ -12,3 +12,4 @@ The first version that can be installed.
 - The speed tests report "wrong" and "too slow" apart from each other.
 - When `vx` is missing or does not answer, one plain line says so.
 - Found while testing: a server process that was still starting when the breakpoint was set never got it. It does now.
+- Found while testing: after `--error`, the first step ran to the end of the request when the program had never had an ordinary breakpoint. It stops at the next line now.
