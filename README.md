@@ -53,20 +53,21 @@ The goal is that no live request takes half a second. On GitHub's small machines
 
 | Slowest live request | While the breakpoint is set | From the breakpoint on |
 |---|---|---|
-| Shop and database on two machines, **best run** | not measured apart | **363 ms**, 20 of 20 rounds under half a second |
+| Shop and database on two machines, **best run**, an older version | not measured apart | **363 ms**, 20 of 20 rounds under half a second |
 | The same, version 0.9 | not measured apart | **1011 ms**, 1 of 20 rounds under half a second |
 | The same, **worst full run**, an older version | not measured apart | **2382 ms**. A run that broke off before it, out of memory, had up to 9.3 s |
 | Shop and database on one machine, 3 rounds | 473 to 544 ms | 465 to 512 ms |
 | gunicorn, three processes, 4 rounds | 807 to **1724 ms** | 211 to 251 ms |
 | uvicorn, one event loop, 2 rounds | 327 to 360 ms | 195 to 241 ms |
 
-No live request failed in any of these runs. Most of the wait is not the capture itself: GitHub's machines are virtual machines, where virtax leaves a machine slow for a while after a capture, and its source says that a physical server does not have this. Pelquin has not been measured on one yet. [All numbers](docs/measured.md).
+No live request failed in any of the full runs. Most of the wait is not the capture itself: GitHub's machines are virtual machines, where virtax leaves a machine slow for a while after a capture, and its source says that a physical server does not have this. Pelquin has not been measured on one yet. [All numbers](docs/measured.md).
 
 ---
 
 ## Table of contents
 
 - [Speed](#speed)
+- [What is new](#what-is-new)
 - [See it in one command](#-see-it-in-one-command)
 - [The problem Pelquin solves](#the-problem-pelquin-solves)
 - [Why virtax?](#why-virtax)
@@ -96,6 +97,16 @@ No live request failed in any of these runs. Most of the wait is not the capture
 - [Tech stack](#tech-stack)
 - [What comes next](#what-comes-next)
 - [License](#license)
+
+---
+
+## What is new
+
+- **A breakpoint that stops only in a copy.** The live request goes on, and the copy stands at the same line with the debugger inside.
+- **Several machines copied at one moment,** with the open connection between them going on in the copies. virtax captures one machine at a time; [`together.py`](pelquin/together.py) and [`rejoin.py`](pelquin/rejoin.py) add this from outside.
+- **Step back that takes the database back too,** because every step is a virtax point.
+
+Everything in this repository was written from nothing in December 2026. It uses virtax, Python and the projects named in the [tech stack](#tech-stack).
 
 ---
 
