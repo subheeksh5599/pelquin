@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pelquin"
+description = "A breakpoint for a live server on virtax. It stops in a copy, and the live one goes on."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dynamic = ["version"]
+keywords = ["debugger", "virtax", "production", "breakpoint"]
+
+[project.urls]
+Source = "https://github.com/subheeksh5599/pelquin"
+
+[project.scripts]
+pelquin = "pelquin.cli:main"
+
+[tool.setuptools]
+packages = ["pelquin"]
+package-data = { pelquin = ["rejoin.pl"] }
+
+[tool.setuptools.dynamic]
+version = { attr = "pelquin.__version__" }

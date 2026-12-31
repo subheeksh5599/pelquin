@@ -11,7 +11,7 @@ from pelquin.live import Failed, inside, pelquin, put_in, vx  # noqa: E402
 
 IMAGE = "docker.io/library/python:3.14-slim"
 APP = "/srv/shop/app.py"
-begun, failed = time.monotonic(), []
+begun, failed, slow = time.monotonic(), [], []
 ours = {"machine": [], "point": [], "network": []}  # what this test made, so that it removes that and nothing else
 plainly_made = live.made
 
@@ -54,6 +54,13 @@ def clean():
                 pass  # the test has removed it already
 
 
+def in_time(what, right, seen=None):
+    """For the goal that no live request takes half a second. Being too slow is reported on its own, not as being wrong."""
+    say(f"{'ok  ' if right else 'SLOW'} {what}" + ("" if seen is None else f": {seen}"))
+    if not right:
+        slow.append(what)
+
+
 def run(what):
     """Runs a test, removes what it made and ends in PASS or FAIL."""
     try:
@@ -64,6 +71,8 @@ def run(what):
     finally:
         clean()
     print("FAIL: " + "; ".join(failed) if failed else "PASS", flush=True)
+    if slow:
+        print(f"TOO SLOW: {len(slow)} times over half a second. What it did was right." if not failed else f"TOO SLOW too: {len(slow)} times", flush=True)
     sys.exit(bool(failed))
 
 

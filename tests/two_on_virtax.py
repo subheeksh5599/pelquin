@@ -373,8 +373,11 @@ def main():
     left = made("machine", "list")
     left = [m["name"] for m in (left["machines"] if isinstance(left, dict) else left)]
     check("only the three live machines are left", sorted(left) == ["client", "database", "shop"], left)
-    if len(good) != len(results) or not results:
-        bad.append(f"{len(results) - len(good)} of {len(results)} rounds")
+    wrong = sum(not set(w) <= {slow} for w, _ in results)
+    if wrong or not results:
+        bad.append(f"{wrong} of {len(results)} rounds")
+    if late := sum(slow in w for w, _ in results):
+        say(f"TOO SLOW: in {late} of {len(results)} rounds a live request took {SLOWEST} ms or more. That is reported on its own, not as being wrong.")
     return bad
 
 

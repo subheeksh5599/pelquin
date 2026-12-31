@@ -6,10 +6,13 @@
       "request": "attach",
       "name": "Pelquin: stop in a copy",
       "machine": "mch_...",
-      "pid": 1,
-      "network": "net_...",
       "envFile": "~/virtax.env",
-      "pathMappings": [{ "localRoot": "${workspaceFolder}/shop", "remoteRoot": "/srv/shop" }]
+      "pathMappings": [
+        {
+          "localRoot": "${workspaceFolder}/shop",
+          "remoteRoot": "/srv/shop"
+        }
+      ]
     }
   ]
 }

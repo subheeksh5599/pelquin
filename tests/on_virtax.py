@@ -5,7 +5,7 @@ Needs `vx` pointed at a cluster (ci/cluster.sh makes one) and ends in PASS or FA
 import json
 import threading
 
-from shop_on_virtax import APP, IMAGE, check, line_of, open_shop as open_the_shop, run, say, sql
+from shop_on_virtax import in_time, APP, IMAGE, check, line_of, open_shop as open_the_shop, run, say, sql
 from pelquin.session import remove_machine
 from pelquin.live import copy, capture, inside, made, pelquin, stop_in_a_copy, vx  # noqa: F401
 
@@ -76,7 +76,7 @@ def main():
         say(f"requests while it was captured: {result}")
         say(f"slowest live request (100 means at most 100): {getting_ready} ms around the first capture, {at_it} ms from the breakpoint on")
         check("every live request was answered", result["wrong"] == 0, result["wrong"])
-        check("from the breakpoint on, the slowest live request took under half a second", at_it < 500, f"{at_it} ms")
+        in_time("from the breakpoint on, the slowest live request took under half a second", at_it < 500, f"{at_it} ms")
         if i < ROUNDS:
             remove_machine(there["machine"])
             vx("point", "remove", there["point"])

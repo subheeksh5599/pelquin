@@ -2,41 +2,93 @@
   "name": "pelquin",
   "displayName": "Pelquin",
   "description": "Put a breakpoint in a live server. It stops in a copy.",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "publisher": "subheeksh5599",
   "private": true,
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Debuggers"],
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Debuggers"
+  ],
   "main": "./extension.js",
-  "activationEvents": ["onDebugResolve:pelquin"],
+  "activationEvents": [
+    "onDebugResolve:pelquin"
+  ],
   "contributes": {
-    "breakpoints": [{ "language": "python" }],
+    "breakpoints": [
+      {
+        "language": "python"
+      }
+    ],
     "debuggers": [
       {
         "type": "pelquin",
         "label": "Pelquin",
-        "languages": ["python"],
+        "languages": [
+          "python"
+        ],
         "configurationAttributes": {
           "attach": {
-            "required": ["machine", "pid", "network"],
+            "required": [
+              "machine"
+            ],
             "properties": {
-              "machine": { "type": "string", "description": "The id of the live virtax machine." },
-              "pid": { "type": "number", "description": "The process id of the Python program in that machine." },
-              "network": { "type": "string", "description": "The id of the virtax network the copies are put on." },
-              "with": { "type": "array", "items": { "type": "string" }, "description": "Machines to capture at the same moment, such as the one with the database." },
-              "copyName": { "type": "string", "description": "What the copies are called.", "default": "pelquin" },
+              "machine": {
+                "type": "string",
+                "description": "The id of the live virtax machine."
+              },
+              "pid": {
+                "type": "number",
+                "description": "The server's first process in that machine. Its other processes are found by themselves.",
+                "default": 1
+              },
+              "network": {
+                "type": "string",
+                "description": "The id of a virtax network for the copies. Without it, one is made and removed."
+              },
+              "with": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Machines to capture at the same moment, such as the one with the database."
+              },
+              "copyName": {
+                "type": "string",
+                "description": "What the copies are called."
+              },
               "pathMappings": {
                 "type": "array",
                 "description": "Which folder here is which folder in the machine.",
                 "items": {
                   "type": "object",
-                  "required": ["localRoot", "remoteRoot"],
-                  "properties": { "localRoot": { "type": "string" }, "remoteRoot": { "type": "string" } }
+                  "required": [
+                    "localRoot",
+                    "remoteRoot"
+                  ],
+                  "properties": {
+                    "localRoot": {
+                      "type": "string"
+                    },
+                    "remoteRoot": {
+                      "type": "string"
+                    }
+                  }
                 }
               },
-              "envFile": { "type": "string", "description": "A file that sets VIRTAX_API and VIRTAX_API_KEY. Without it, VS Code's own environment is used." },
-              "python": { "type": "string", "description": "The Python that runs the adapter, 3.9 or newer.", "default": "python3" },
-              "pelquin": { "type": "string", "description": "The folder that holds the pelquin package. Without it, the folder above this extension." }
+              "envFile": {
+                "type": "string",
+                "description": "A file that sets VIRTAX_API and VIRTAX_API_KEY. Without it, VS Code's own environment is used."
+              },
+              "python": {
+                "type": "string",
+                "description": "The Python that runs the adapter, 3.9 or newer. Without it, the installed command `pelquin`, or python3 in a clone."
+              },
+              "pelquin": {
+                "type": "string",
+                "description": "The folder that holds the pelquin package, if it is not installed and not next to this extension."
+              }
             }
           }
         },
@@ -46,12 +98,20 @@
             "request": "attach",
             "name": "Pelquin: stop in a copy",
             "machine": "mch_...",
-            "pid": 1,
-            "network": "net_...",
-            "pathMappings": [{ "localRoot": "${workspaceFolder}/shop", "remoteRoot": "/srv/shop" }]
+            "pathMappings": [
+              {
+                "localRoot": "${workspaceFolder}/shop",
+                "remoteRoot": "/srv/shop"
+              }
+            ]
           }
         ]
       }
     ]
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/subheeksh5599/pelquin"
   }
 }

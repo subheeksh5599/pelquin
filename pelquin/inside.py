@@ -9,8 +9,10 @@ kernel's log of a machine that was captured, and "carried" to the log of a copy.
 It can also stop at an error instead of a line: see do_catch.
 """
 import ast
+import asyncio.events
 import functools
 import gc
+import inspect
 import json
 import linecache
 import os
@@ -27,6 +29,9 @@ import types
 TOOL = sys.monitoring.DEBUGGER_ID
 EVENTS = sys.monitoring.events
 DECIDE_WITHIN = 10.0  # seconds a live request may wait for "release" before it goes on by itself
+LOOP_DECIDE_WITHIN = 4.0  # the same where every other request of the process waits too, because one event loop serves them all
+ONE_LOOP = ("this line runs in an event loop, which serves all requests of its process in turn: while virtax captures the machine, "
+            "they all wait, not only the one that stopped")
 LIBRARIES = tuple({os.path.realpath(sysconfig.get_path(p)) + os.sep for p in ("stdlib", "platstdlib", "purelib")})
 COPIED = "/sys/kernel/virtax/restored"  # changes when a machine is started from a point
 SAID = re.compile(rb"virtax[^;]*: (resumed|carried) \d+:")
@@ -122,6 +127,7 @@ def generation():
 
 class Debugger:
     def __init__(self):
+        self.log = None              # the kernel's log, opened by somebody who may
         self.lock = threading.Lock()
         self.seen = set()            # errors that have stopped a request: (type, file, line)
         self.asks = queue.Queue()    # for the stopped thread: (what, arguments, where the answer goes)
@@ -139,6 +145,7 @@ class Debugger:
         self.born = None             # what virtax said this machine was when the request stopped
         self.answer = None           # where the answer to a running step goes
         self.reached = threading.Event()
+        self.patience = DECIDE_WITHIN
 
     # Asked for from outside, on the listener's thread.
 
@@ -162,7 +169,8 @@ class Debugger:
             sys.monitoring.register_callback(TOOL, EVENTS.LINE, self.on_line)
             sys.monitoring.set_local_events(TOOL, self.code, EVENTS.LINE)
             sys.monitoring.restart_events()
-        return {"function": self.code.co_name, "line": line}
+        in_a_loop = self.code.co_flags & (inspect.CO_COROUTINE | inspect.CO_ASYNC_GENERATOR)
+        return {"function": self.code.co_name, "line": line, **({"warning": ONE_LOOP} if in_a_loop else {})}
 
     def do_catch(self, kind=None, again=False, condition=None, unexpected=False):
         """Stops the first request in which an error reaches the program's own code, at the line it reaches first.
@@ -191,6 +199,14 @@ class Debugger:
                 raise Refused(f"nothing to take back: the state is {self.state}")
             self.stop_watching()
             self.clear()
+        return {}
+
+    def do_leave(self):
+        """Takes everything back that start() did. A new breakpoint brings Pelquin in again."""
+        with self.lock:
+            if self.state != "idle":
+                raise Refused(f"a breakpoint is still {self.state}")
+            forget()
         return {}
 
     def do_wait(self, timeout=60):
@@ -278,6 +294,8 @@ class Debugger:
             self.state, self.thread, self.frame, self.error = "waiting", threading.get_ident(), frame, error
             mine = [f for f in (frame, *above(frame)) if is_program(f) and f.f_code.co_name != "<module>"]
             self.last = mine[-1] if mine else frame
+            if asyncio.events._get_running_loop() is not None:
+                self.patience, self.note = LOOP_DECIDE_WITHIN, ONE_LOOP
         self.listen_to_virtax()
         self.reached.set()
         self.stand(frame)
@@ -287,7 +305,7 @@ class Debugger:
         if self.born is None:
             return
         try:
-            log = os.open("/dev/kmsg", os.O_RDONLY | os.O_NONBLOCK)
+            log = os.dup(self.log) if self.log is not None else os.open("/dev/kmsg", os.O_RDONLY | os.O_NONBLOCK)
             os.lseek(log, 0, os.SEEK_END)
         except OSError as error:
             self.note = f"cannot read the kernel's log: {error}"
@@ -296,7 +314,7 @@ class Debugger:
 
     def hear(self, log, asks):
         """Waits for virtax to say what this machine is now, and passes it to the stopped thread."""
-        end = time.monotonic() + DECIDE_WITHIN
+        end = time.monotonic() + self.patience
         with open(log, "rb", buffering=0) as log:
             while (left := end - time.monotonic()) > 0 and self.state == "waiting":
                 if not select.select([log], [], [], min(left, 0.5))[0]:
@@ -319,7 +337,7 @@ class Debugger:
             self.answer = None
         while True:
             try:
-                what, arguments, answer = self.asks.get(timeout=DECIDE_WITHIN if self.state == "waiting" else None)
+                what, arguments, answer = self.asks.get(timeout=self.patience if self.state == "waiting" else None)
             except queue.Empty:
                 if self.born is not None and generation() != self.born:
                     self.state = "held"
@@ -427,19 +445,29 @@ class Debugger:
             answer.put({"state": "finished", **({"outcome": outcome} if outcome else {})})
 
 
-debugger = None
+debugger = listener = own = None
 
 
 def serve(listener):
     while True:
-        caller, _ = listener.accept()
+        try:
+            caller, _ = listener.accept()
+        except OSError:  # Pelquin leaves
+            return
         threading.Thread(target=answer_one, args=(caller,), daemon=True, name="pelquin-answer").start()
 
 
 def answer_one(caller):
-    with caller, caller.makefile("rwb") as wire:
+    with caller, caller.makefile("wb") as wire:
         try:
-            asked = json.loads(wire.readline())
+            line, handed, _, _ = socket.recv_fds(caller, 65536, 1)
+            while line and not line.endswith(b"\n"):
+                line += caller.recv(65536)
+            asked = json.loads(line)
+            if handed:
+                if debugger.log is not None:
+                    os.close(debugger.log)
+                debugger.log = handed[0]
             what = asked.pop("do")
             if what in ("view", "value", "change", "fake", "step"):
                 result = debugger.ask(what, **asked)
@@ -453,9 +481,41 @@ def answer_one(caller):
             pass
 
 
+def forget():
+    """Leaves nothing in the program: no callbacks, no thread, no socket and no module."""
+    global debugger, listener
+    if not debugger:
+        return
+    sys.monitoring.set_events(TOOL, 0)
+    if debugger.code:
+        sys.monitoring.set_local_events(TOOL, debugger.code, 0)
+    for event in (EVENTS.LINE, EVENTS.RAISE, EVENTS.PY_RETURN, EVENTS.PY_UNWIND):
+        sys.monitoring.register_callback(TOOL, event, None)
+    sys.monitoring.free_tool_id(TOOL)
+    if debugger.log is not None:
+        os.close(debugger.log)
+    if os.getpid() == own:
+        try:
+            listener.shutdown(socket.SHUT_RDWR)  # wakes the thread that waits in accept()
+        except OSError:
+            pass
+    listener.close()
+    debugger = listener = None
+    for name in ("pelquin.inside", "pelquin"):
+        sys.modules.pop(name, None)
+
+
+def forget_in_child():
+    """A process that the program starts by fork has the breakpoint, but not the thread that answers for it."""
+    try:
+        forget()
+    except Exception:  # whatever it is, it must not stop the program's new process
+        pass
+
+
 def start(path):
     """Called once in the program. A second call changes nothing."""
-    global debugger
+    global debugger, listener, own
     if debugger:
         return
     sys.monitoring.use_tool_id(TOOL, "pelquin")
@@ -465,5 +525,6 @@ def start(path):
     listener.bind(path)
     os.chmod(path, 0o600)
     listener.listen()
-    debugger = Debugger()
+    debugger, own = Debugger(), os.getpid()
+    os.register_at_fork(after_in_child=forget_in_child)
     threading.Thread(target=serve, args=(listener,), daemon=True, name="pelquin").start()

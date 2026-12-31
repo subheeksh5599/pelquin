@@ -32,16 +32,54 @@ def inside(machine, *command):
     return vx("machine", "exec", machine, "--", *command)
 
 
+# In memory, so that nothing of it is ever on the machine's disk.
+CODE = "/run/pelquin/code"
+# With the Python that the program itself runs: only that one can enter it, and no other needs to be there.
+LAUNCH = f"""cd {CODE} || exit 1
+exe=$(readlink "/proc/$1/exe" 2> /dev/null)
+case $exe in
+  */python3*) ;;
+  *) for p in /proc/[0-9]*/exe; do
+       exe=$(readlink "$p" 2> /dev/null)
+       case $exe in */python3.1[4-9]*) break ;; esac
+       exe=python3
+     done ;;
+esac
+exec "$exe" -B -m pelquin "$@" """
+
+
 def put_in(machine):
     """Pelquin's files, into a machine that does not have them."""
-    inside(machine, "mkdir", "-p", "/srv/pelquin")
+    inside(machine, "sh", "-c", f"umask 022; mkdir -p {CODE}/pelquin")
     for name in ("__init__.py", "__main__.py", "inside.py"):
         with open(os.path.join(HERE, name), "rb") as f:
-            vx("machine", "fs", "write", machine, f"/srv/pelquin/{name}", data=f.read())
+            vx("machine", "fs", "write", machine, f"{CODE}/pelquin/{name}", data=f.read())
 
 
 def pelquin(machine, pid, *words):
-    return json.loads(inside(machine, "sh", "-c", 'cd /srv && exec python -m pelquin "$@"', "pelquin", str(pid), *map(str, words)))
+    return json.loads(inside(machine, "sh", "-c", LAUNCH, "pelquin", str(pid), *map(str, words)))
+
+
+def leave(machine, pid=1):
+    """Takes Pelquin out of the live machine: out of its programs, and its files."""
+    try:
+        left = pelquin(machine, pid, "leave")["left"]
+    except Failed as error:
+        if CODE in str(error):  # it was never there
+            return []
+        raise
+    inside(machine, "rm", "-rf", "/run/pelquin")
+    return left
+
+
+def about(set_):
+    """What somebody who set a breakpoint should know, as lines of text."""
+    if set_.get("processes", 1) > 1:
+        yield f"It is set in {set_['processes']} processes. The first request that reaches it in any of them stops."
+    for one in set_.get("not in") or []:
+        yield f"Not set yet in process {one}"
+    if "warning" in set_:
+        yield f"Careful: {set_['warning']}."
 
 
 def capture(machine, name):

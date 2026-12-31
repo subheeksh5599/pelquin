@@ -18,6 +18,7 @@ import traceback
 
 from pelquin import live
 
+NAME = "pelquin-%H%M%S"  # what a session calls everything it makes; `pelquin clean` looks for it
 ONE = "Pelquin supports one breakpoint at a time, and this is not the first."
 TAKEN = "The copy is already made. A new breakpoint needs a new debug session."
 
@@ -46,9 +47,22 @@ class Virtax:
         self.first = together.prepare(self.all, self.name)
 
     def forget(self):
-        """Removes the first captures. Called at the end, whether or not a copy was made."""
-        while self.first:
-            live.vx("point", "remove", self.first.pop())
+        """Removes the first captures, and takes Pelquin out of the live machine. Called at the end, whether or not a copy was made."""
+        try:
+            while self.first:
+                live.vx("point", "remove", self.first.pop())
+        finally:
+            for word in ("disarm", "release", None):  # a request may still stand there, if the copy could not be made
+                try:
+                    live.leave(self.machine, self.pid)
+                    break
+                except live.Failed:
+                    if not word:
+                        raise
+                    try:
+                        self.ask(word)
+                    except live.Failed:
+                        pass
 
     def copy(self):
         """Copies the machines while the request stands at the line, and returns the copy and a way to clean up."""
@@ -101,6 +115,7 @@ class Adapter:
         self.sequence = 0
         self.lock = threading.RLock()        # guards what follows
         self.live = None                     # the backend, once attached
+        self.network = None                  # the copies' network, if this session made it
         self.maps = []                       # (folder here, folder in the machine)
         self.armed = None                    # (file here, line, condition) of the breakpoint
         self.state = "idle"                  # idle, armed, copying, stopped, running, ended
@@ -196,14 +211,18 @@ class Adapter:
                 "supportsSetVariable": True, "supportsEvaluateForHovers": True, "supportsTerminateRequest": False}, None
 
     def on_attach(self, a):
-        missing = [k for k in ("machine", "network", "pid") if not a.get(k)]
+        missing = [k for k in ("machine",) if not a.get(k)]
         if missing:
             raise Refused("the launch configuration needs: " + ", ".join(missing))
         if a.get("envFile"):
             take_environment(a["envFile"])
         self.maps = [(os.path.normpath(os.path.expanduser(m["localRoot"])), posixpath.normpath(m["remoteRoot"]))
                      for m in a.get("pathMappings") or []]
-        self.live = self.make(str(a["machine"]), int(a["pid"]), str(a["network"]), str(a.get("copyName") or "pelquin"), a.get("with") or [])
+        name = str(a.get("copyName") or time.strftime(NAME))
+        network = a.get("network")
+        if not network:
+            network = self.network = live.made("network", "create", "--name", name)["id"]
+        self.live = self.make(str(a["machine"]), int(a.get("pid") or 1), str(network), name, a.get("with") or [])
         self.live.prepare()
         return {}, lambda: self.event("initialized")
 
@@ -232,7 +251,9 @@ class Adapter:
             elif self.state == "idle" and wanted:
                 _, line, condition = wanted[0]
                 try:
-                    self.live.ask("break", f"{self.there(file)}:{line}", *(["--if", condition] if condition else []))
+                    set_ = self.live.ask("break", f"{self.there(file)}:{line}", *(["--if", condition] if condition else []))
+                    for text in live.about(set_):
+                        self.say(text, "stderr")
                     self.armed, self.state = wanted[0], "armed"
                     self.waiter = threading.Thread(target=self.wait, args=(self.armed,))
                     self.waiter.start()
@@ -440,7 +461,12 @@ class Adapter:
             try:
                 self.live.forget()
             except Exception as error:
-                self.say(f"The first capture could not be removed: {plain(error)}", "stderr")
+                self.say(f"Something was left in the live machine: {plain(error)}", "stderr")
+        if self.network:
+            try:
+                live.vx("network", "remove", self.network)
+            except Exception as error:
+                self.say(f"The copies' network could not be removed: {plain(error)}", "stderr")
 
 
 def plain(error):

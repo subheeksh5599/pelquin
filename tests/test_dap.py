@@ -43,7 +43,7 @@ class DockerShop:
         return ask(self.machine, *words)
 
     def prepare(self):
-        self.ask("status") if docker("exec", self.machine, "test", "-e", "/run/pelquin/1.sock").returncode == 0 else None
+        self.ask("status") if docker("exec", self.machine, "test", "-e", "/run/pelquin/1/sock").returncode == 0 else None
 
     def forget(self):
         pass

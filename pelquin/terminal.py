@@ -1,8 +1,8 @@
 """Pelquin in a terminal: stops a request in a copy of a live machine, and debugs it there.
 
-    python3 -m pelquin.terminal MACHINE FILE:LINE --if "customer == 'mira'"
-    python3 -m pelquin.terminal MACHINE --error --unexpected
-    python3 -m pelquin.terminal MACHINE FILE:LINE --with DATABASE_MACHINE
+    pelquin debug MACHINE FILE:LINE --if "customer == 'mira'"
+    pelquin debug MACHINE --error --unexpected
+    pelquin debug MACHINE FILE:LINE --with DATABASE_MACHINE
 
 It needs `vx` on the PATH and pointed at a cluster. What it makes is removed at the end.
 """
@@ -13,7 +13,7 @@ import sys
 import time
 
 from . import live
-from .dap import Virtax, plain
+from .dap import NAME, Virtax, plain
 
 HELP = """\
   n              step over            p EXPRESSION     work something out
@@ -139,7 +139,8 @@ def run(machine, ask, what, read_file):
     try:
         print("Getting ready: a first capture, so that the one at the breakpoint is shorter.")
         machine.prepare()
-        machine.ask(*ask)
+        for text in live.about(machine.ask(*ask) or {}):
+            print(text)
         try:
             print(f"Waiting for {what}. Ctrl-C takes it back.", flush=True)
             wait(machine)
@@ -160,18 +161,18 @@ def run(machine, ask, what, read_file):
             machine.forget()
 
 
-def main():
-    p = argparse.ArgumentParser(prog="python3 -m pelquin.terminal", description="Stops a request in a copy of a live machine.")
+def main(words=None, prog="python3 -m pelquin.terminal"):
+    p = argparse.ArgumentParser(prog=prog, description="Stops a request in a copy of a live machine.")
     p.add_argument("machine", help="the live machine's id")
     p.add_argument("where", nargs="?", metavar="FILE:LINE", help="the file as it is called in the machine")
     p.add_argument("--if", dest="condition", help="stop only when this Python expression is true there; with --error, the error is called `error`")
     p.add_argument("--error", nargs="?", const="", metavar="TYPE", help="stop at the first error instead, or the first of a type")
     p.add_argument("--unexpected", action="store_true", help="with --error: not at errors that an `except` around them names")
-    p.add_argument("--pid", type=int, default=1, help="the Python program's process in the machine (1)")
+    p.add_argument("--pid", type=int, default=1, help="the server's first process in the machine (1); its other processes are found by themselves")
     p.add_argument("--with", dest="others", action="append", default=[], metavar="MACHINE",
                    help="a machine to capture at the same moment, such as the database's; may be given again")
     p.add_argument("--network", help="a network for the copies; one is made and removed if you name none")
-    a = p.parse_args()
+    a = p.parse_args(words)
     if (a.where is None) == (a.error is None) or (a.unexpected and a.where):
         p.error("say either FILE:LINE or --error, with --if if you like")
     if a.where:
@@ -181,7 +182,7 @@ def main():
                      *(["--unexpected"] if a.unexpected else [])], f"{a.error or 'an error'}"
     for ending in (signal.SIGTERM, signal.SIGHUP):  # a closed window must not leave copies behind
         signal.signal(ending, lambda *_: sys.exit("Ended."))
-    name = time.strftime("pelquin-%H%M%S")
+    name = time.strftime(NAME)
     own = None
     try:
         network = a.network or (own := live.made("network", "create", "--name", name)["id"])
