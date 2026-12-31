@@ -47,6 +47,22 @@ The shop on one machine and its database on another, at 50 requests a second, 20
 | From the first pause to the last machine going on | 542 ms in the middle, 807 at most |
 | Until both copies were ready | 5.2 to 5.8 s |
 
+## A long stop
+
+After 11 minutes at the line, the order was finished across the copies of both machines, over the connection that was open at the capture. Longer stops were not tried.
+
+## The runs behind this
+
+All on 31 December 2026, each on a cluster made from nothing by [`ci/cluster.sh`](../ci/cluster.sh). All ended in `PASS`.
+
+| Run | Processor | Files in [`tests/`](../tests) |
+|---|---|---|
+| 52952651521 | EPYC 9V74 | `servers_on_virtax.py`, `window_on_virtax.py`, `terminal_on_virtax.py`, `editor_on_virtax.py`, `on_virtax.py`, `limits_on_virtax.py` |
+| 52954754987 | EPYC 9V45 | `terminal_two_on_virtax.py`, `back_on_virtax.py`, `two_on_virtax.py` |
+| 52956713405 | EPYC 9V74 | `long_on_virtax.py` |
+
+The run before them, 52951055203, ended in `FAIL` because of mistakes in the tests themselves. Its figures for gunicorn and uvicorn are the "first run" above.
+
 ## Before version 0.9
 
 31 December 2026, virtax 0.1.28, on GitHub's machines for private repositories: 2 processors and 7 GB, shared by virtax, the live machines, the customers and the copies. The live shop got 50 requests a second from another machine that was never captured, because virtax sets a captured machine's own clock back by the time it was held. The goal is that no live request takes half a second.
