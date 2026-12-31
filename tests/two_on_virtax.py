@@ -202,15 +202,17 @@ def one_round(live, n):
     """Everything that is checked, as name: whether it held; and what was measured."""
     held, seen, copies, points, before = {}, {}, [], [], []
     try:
-        before = together.prepare(live.pair, f"round{n}")
         mira = "SELECT count(*) || ' ' || coalesce(max(total), 0) FROM orders WHERE customer = 'mira'"
-        pelquin(live.shop, live.pid, "break", WHERE, "--if", "customer == 'mira'")
         load = {}
 
         def send():
-            load.update(json.loads(inside(live.client, "python", "/tmp/load.py", live.old[0], "50", "8", "2")))
+            load.update(json.loads(inside(live.client, "python", "/tmp/load.py", live.old[0], "50", "16", "7")))
         side = threading.Thread(target=send)
         side.start()
+        time.sleep(1.5)
+        before = together.prepare(live.pair, f"round{n}")
+        pelquin(live.shop, live.pid, "break", WHERE, "--if", "customer == 'mira'")
+        seen["set_at_quarter"] = time.time()
         pelquin(live.shop, live.pid, "wait", "--timeout", "20")
         hit, seen["hit"] = time.perf_counter(), time.time()
         points, seen["held"] = together.capture_together(live.pair, f"round{n}")
@@ -251,7 +253,10 @@ def one_round(live, n):
             inside(shop, "cat", "/tmp/count.log") + inside(database, "cat", "/tmp/count.log")).strip()
         side.join()
         seen["load"] = load
+        seen["set_at_quarter"] = round((seen["set_at_quarter"] - load["began"]) * 4, 1)
         seen["hit_at_quarter"] = round((seen.pop("hit") - load.pop("began")) * 4, 1)
+        seen["slowest at the capture"] = max(load["worst_by_quarter"][int(seen["hit_at_quarter"]) - 3:])
+        seen["slowest at setting the breakpoint"] = max(load["worst_by_quarter"][:int(seen["hit_at_quarter"]) - 3])
         held["every live request was answered"] = load.get("wrong_count") == 0
         held["mira's live request ended as without Pelquin"] = load.get("mira", {}).get("status") == 500
         held[f"the slowest live request took under {SLOWEST} ms"] = max(load["slowest_ms"], load["mira"]["ms"]) < SLOWEST

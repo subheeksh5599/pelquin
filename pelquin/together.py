@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .live import HERE, Failed, inside, made, vx
 
+SETTLE = 1.5  # seconds before the copies start: right after a capture the live machines need the processors to catch up
 HELD_AT_MOST = 3.0  # seconds; then the live machines go on and the breakpoint is lost
 
 # Lets the machines go on if the program that holds them ends or takes too long.
@@ -65,8 +66,10 @@ def drop_points(points):
 
 def prepare(machines, name):
     """The first capture of each machine, so that the one at the breakpoint has little left to write."""
-    points = [p["id"] for p in each(capture, machines, [f"{name}-before-{i}" for i in range(len(machines))])]
-    each(lambda p: vx("point", "wait", p), points)
+    points = []
+    for i, machine in enumerate(machines):  # one after the other, so that the waits they cause do not add up
+        points.append(capture(machine, f"{name}-before-{i}")["id"])
+        vx("point", "wait", points[-1])
     return points
 
 
@@ -108,6 +111,8 @@ def capture_together(machines, name, paused=lambda: None):
 
 def start_copies(points, name, network):
     """A machine from each point, on the copies' own network and with no way out."""
+    time.sleep(SETTLE)
+
     def one(point, i):
         vx("point", "wait", point)
         disks = made("point", "get", point)["disks"]
