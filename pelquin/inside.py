@@ -5,10 +5,7 @@ captured the machine. Then this process is one of two things. In the original th
 In a copy the thread stays at the line to be debugged. virtax's guest module says which: it writes "resumed" to the
 kernel's log of a machine that was captured, and "carried" to the log of a copy. Outside virtax somebody has to say it, with
 "release" or "hold". Without an answer the request goes on by itself, so a live server is never left standing.
-
-It can also stop at an error instead of a line: see do_catch.
 """
-import functools
 import gc
 import json
 import os
@@ -56,13 +53,9 @@ def short(value):
     return text if len(text) <= 300 else text[:297] + "..."
 
 
-@functools.lru_cache(maxsize=None)
-def is_program_file(name):
-    return not name.startswith("<") and not os.path.realpath(name).startswith(LIBRARIES + (OWN,))
-
-
 def is_program(frame):
-    return is_program_file(frame.f_code.co_filename)
+    path = os.path.realpath(frame.f_code.co_filename)
+    return not path.startswith(LIBRARIES + (OWN,)) and not path.startswith("<")
 
 
 def above(frame):
@@ -81,14 +74,12 @@ def generation():
 class Debugger:
     def __init__(self):
         self.lock = threading.Lock()
-        self.seen = set()            # errors that have stopped a request: (type, file, line)
         self.asks = queue.Queue()    # for the stopped thread: (what, arguments, where the answer goes)
         self.clear()
 
     def clear(self):
         self.state = "idle"          # idle, armed, waiting (at the line, undecided), held (a copy)
         self.condition = self.code = self.line = self.thread = self.frame = None
-        self.kind = self.error = None  # the type of error to stop at, and the one a request stopped at
         self.note = None
         self.last = None             # the frame whose end is the end of the request
         self.mode = self.anchor = None
@@ -120,30 +111,11 @@ class Debugger:
             sys.monitoring.restart_events()
         return {"function": self.code.co_name, "line": line}
 
-    def do_catch(self, kind=None, again=False):
-        """Stops the first request in which an error reaches the program's own code, at the line it reaches first.
-
-        An error raised inside a library counts from the moment it comes out into the program. Python does not know yet
-        whether somebody will handle it, so an error that the program expects and handles counts too; `kind`, the name
-        of a type or of one it derives from, narrows it. Without `kind`, only kinds of Exception count. An error that has
-        already stopped a request does not stop another, unless `again` forgets those.
-        """
-        with self.lock:
-            if self.state != "idle":
-                raise Refused(f"a breakpoint is already {self.state}")
-            self.clear()
-            if again:
-                self.seen.clear()
-            self.kind, self.state = kind, "armed"
-            sys.monitoring.register_callback(TOOL, EVENTS.RAISE, self.on_error)
-            sys.monitoring.set_events(TOOL, EVENTS.RAISE)
-        return {"catching": kind or "any error"}
-
     def do_disarm(self):
         with self.lock:
             if self.state != "armed":
                 raise Refused(f"nothing to take back: the state is {self.state}")
-            self.stop_watching()
+            sys.monitoring.set_local_events(TOOL, self.code, 0)
             self.clear()
         return {}
 
@@ -157,12 +129,6 @@ class Debugger:
 
     def do_hold(self):
         return self.ask("hold")
-
-    def stop_watching(self):
-        if self.code:
-            sys.monitoring.set_local_events(TOOL, self.code, 0)
-        else:
-            sys.monitoring.set_events(TOOL, 0)
 
     def ask(self, what, timeout=60, **arguments):
         if self.state not in ("waiting", "held"):
@@ -194,36 +160,12 @@ class Debugger:
             except Exception as error:
                 self.note = f"the condition failed: {type(error).__name__}: {error}"
                 return None
-        self.stop_at(frame)
-
-    def on_error(self, code, offset, error):
-        """Called for every error in every frame it passes through, so it leaves early when it can."""
-        if self.state != "armed" or not self.wanted(error):
-            return
-        frame = sys._getframe(1)
-        place = (type(error), code.co_filename, frame.f_lineno)
-        if place in self.seen or not is_program(frame):
-            return
-        came = error.__traceback__  # the frames it has passed, this one first
-        while came and (came := came.tb_next):
-            if is_program(came.tb_frame):  # it was seen further in, where it reached the program
-                return
-        self.stop_at(frame, error, place)
-
-    def wanted(self, error):
-        if self.kind is None:
-            return isinstance(error, Exception)
-        return any(self.kind in (t.__name__, f"{t.__module__}.{t.__qualname__}") for t in type(error).__mro__)
-
-    def stop_at(self, frame, error=None, place=None):
         with self.lock:
             if self.state != "armed":  # another request was faster
-                return
-            self.stop_watching()
-            if place:
-                self.seen.add(place)
+                return None
+            sys.monitoring.set_local_events(TOOL, self.code, 0)
             self.asks = queue.Queue()
-            self.state, self.thread, self.frame, self.error = "waiting", threading.get_ident(), frame, error
+            self.state, self.thread, self.frame = "waiting", threading.get_ident(), frame
             mine = [f for f in (frame, *above(frame)) if is_program(f) and f.f_code.co_name != "<module>"]
             self.last = mine[-1] if mine else frame
         self.listen_to_virtax()
@@ -298,11 +240,8 @@ class Debugger:
     def view(self):
         stack = [{"function": f.f_code.co_name, "file": f.f_code.co_filename, "line": f.f_lineno}
                  for f in (self.frame, *above(self.frame)) if is_program(f)]
-        seen = {"state": "held", "at": stack[0], "stack": stack,
+        return {"state": "held", "at": stack[0], "stack": stack,
                 "values": {k: short(v) for k, v in self.frame.f_locals.items()}}
-        if self.error:
-            seen["raised"] = {"type": type(self.error).__name__, "text": str(self.error)}
-        return seen
 
     def value(self, expression):
         return {"value": short(eval(expression, self.frame.f_globals, self.frame.f_locals))}
@@ -316,7 +255,7 @@ class Debugger:
     def go(self, answer, kind):
         if kind not in ("over", "into", "out", "run"):
             raise Refused(f"no such step: {kind}")
-        self.answer, self.mode, self.error = answer, kind, None
+        self.answer, self.mode = answer, kind
         outer = list(above(self.frame))
         self.anchor = outer if kind == "out" else [self.frame, *outer]
         sys.monitoring.register_callback(TOOL, EVENTS.PY_RETURN, self.on_end)

@@ -58,9 +58,6 @@ def main():
     b = sub.add_parser("break", help="set a breakpoint that fires once")
     b.add_argument("where", metavar="FILE:LINE")
     b.add_argument("--if", dest="condition")
-    e = sub.add_parser("catch", help="stop at the first error that reaches the program's own code")
-    e.add_argument("--type", dest="kind", help="only errors of this type, or of types derived from it")
-    e.add_argument("--again", action="store_true", help="also stop at errors that stopped a request before")
     w = sub.add_parser("wait", help="wait until a request reaches the line")
     w.add_argument("--timeout", type=float, default=60)
     for name, text in (("status", "say what the breakpoint is doing"), ("disarm", "take the breakpoint back"),
@@ -80,9 +77,6 @@ def main():
             sys.exit("say where as FILE:LINE")
         attach(pid)
         answer = call(pid, "arm", file=os.path.realpath(file), line=int(line), condition=a["condition"])
-    elif do == "catch":
-        attach(pid)
-        answer = call(pid, "catch", **a)
     else:
         try:
             answer = call(pid, do, **a)
