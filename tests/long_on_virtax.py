@@ -26,6 +26,7 @@ def main():
     before = left()
     machine = Virtax(live.shop, live.pid, live.copies, "late", [live.database])
     machine.prepare()
+    ready = left()
 
     def hit():
         """Sets the breakpoint and returns when mira's request stands at it, with the queue her answer comes in."""
@@ -46,6 +47,7 @@ def main():
     finally:
         together.capture = real
     check("a capture that virtax refuses is reported", bool(said), said)
+    check("the capture that virtax did take is removed", left() == ready, f"{ready} before, {left()} after")
     check("mira's live request got its own answer all the same", answer.get(timeout=30) == 500)
     check("the live shop goes on", buy(live.shop, "ada") == 200)
     if machine.ask("status")["state"] != "idle":

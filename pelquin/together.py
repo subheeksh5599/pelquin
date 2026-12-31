@@ -76,7 +76,7 @@ def prepare(machines, name):
 
 def capture_together(machines, name, paused=lambda: None):
     """Points of all machines, taken while none of them ran, and how long they stood still."""
-    points, steps = [], {}
+    taken, steps = {}, {}  # a capture is noted as soon as virtax agrees, so that it is removed if the other one fails
     guard = subprocess.Popen([sys.executable, "-c", GUARD, str(HELD_AT_MOST + 2), *machines],
                              stdin=subprocess.PIPE, start_new_session=True)
     begun = time.perf_counter()
@@ -89,8 +89,11 @@ def capture_together(machines, name, paused=lambda: None):
             each(lambda m: vx("machine", "pause", m, "--wait"), machines)
             step("paused_ms")
             paused()
-            asked = each(capture, machines, [f"{name}-{i}" for i in range(len(machines))])
-            points = [p["id"] for p in asked]
+
+            def take(i):
+                taken[i] = capture(machines[i], f"{name}-{i}")
+            each(take, range(len(machines)))
+            asked = [taken[i] for i in range(len(machines))]
             step("asked_ms")
             left = HELD_AT_MOST - (time.perf_counter() - begun)
             try:
@@ -105,9 +108,14 @@ def capture_together(machines, name, paused=lambda: None):
             guard.stdin.close()
             guard.wait(10)
     except BaseException:
-        drop_points(points)
+        for point in taken.values():
+            try:
+                vx("point", "wait", point["id"])  # one that is still being written may not be removable yet
+            except Failed:
+                pass
+        drop_points([p["id"] for p in taken.values()])
         raise
-    return points, steps
+    return [p["id"] for p in asked], steps
 
 
 def start_copies(points, name, network, settle=SETTLE):
