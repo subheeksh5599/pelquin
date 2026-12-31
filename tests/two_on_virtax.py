@@ -28,8 +28,7 @@ ROUNDS = int(sys.argv[1]) if sys.argv[1:] and sys.argv[1].isdigit() else 20  # o
 LAST_START = float(os.environ.get("LAST_START", 720))  # seconds; no round begins after this, so that a CI job can end well
 SLOWEST = 500
 # With the word "compare" the rounds take turns between the two ways to capture, so that both are timed on the same computer.
-WAYS = {"quiet": together.capture_quietly, "paused": together.capture_together}
-TURNS = list(WAYS) if "compare" in sys.argv[1:] else ["quiet"]
+TURNS = ["quiet", "paused"] if "compare" in sys.argv[1:] else ["quiet"]
 begun = time.monotonic()
 
 LOAD = r'''
@@ -203,7 +202,7 @@ class Live:
 
 def one_round(live, n):
     """Everything that is checked, as name: whether it held; and what was measured."""
-    held, seen, copies, points, before = {}, {}, [], [], []
+    held, seen, copies, points, before, quiet = {}, {"way": TURNS[n % len(TURNS)]}, [], [], [], None
     try:
         mira = "SELECT count(*) || ' ' || coalesce(max(total), 0) FROM orders WHERE customer = 'mira'"
         load = {}
@@ -213,13 +212,15 @@ def one_round(live, n):
         side = threading.Thread(target=send)
         side.start()
         time.sleep(1.5)
+        pelquin(live.shop, live.pid, "enter")
+        before = together.prepare(live.pair, f"round{n}")
+        quiet = together.get_quiet(live.pair) if seen["way"] == "quiet" else None
         pelquin(live.shop, live.pid, "break", WHERE, "--if", "customer == 'mira'")
-        before = together.prepare(live.pair, f"round{n}")  # after it, so that what the breakpoint wrote is captured already
         seen["set_at_quarter"] = time.time()
         pelquin(live.shop, live.pid, "wait", "--timeout", "20")
         hit, seen["hit"] = time.perf_counter(), time.time()
-        seen["way"] = TURNS[n % len(TURNS)]
-        points, seen["held"] = WAYS[seen["way"]](live.pair, f"round{n}")
+        points, seen["held"] = together.capture_live(live.pair, f"round{n}", quiet)
+        held["it was captured the way it was meant to be"] = ("quiet_ms" in seen["held"]) == (seen["way"] == "quiet")
         copies = together.start_copies(points, f"round{n}", live.copies)
         shop, database = copies
         held["the two copies are of one moment"], seen["sent, received, answered"] = fits(shop, database)
@@ -278,6 +279,8 @@ def one_round(live, n):
             pass
         time.sleep(12)
     finally:
+        for one in quiet or []:
+            one.end()
         together.remove(copies, points)
         together.drop_points(before)
     return held, seen
@@ -300,14 +303,14 @@ def one_after_the_other(live):
 
 def only_held(live, n):
     """Pause, capture and go on, under load and without copies: what that alone costs the live requests."""
-    before = together.prepare(live.pair, f"held{n}")
+    before, way = together.prepare(live.pair, f"held{n}"), TURNS[n % len(TURNS)]
+    quiet = together.get_quiet(live.pair) if way == "quiet" else None
     load = {}
     side = threading.Thread(target=lambda: load.update(json.loads(inside(live.client, "python", "/tmp/load.py", live.old[0], "50", "6", "99"))))
     side.start()
     time.sleep(2)
     at = time.time()
-    way = TURNS[n % len(TURNS)]
-    points, steps = WAYS[way](live.pair, f"held{n}")
+    points, steps = together.capture_live(live.pair, f"held{n}", quiet)
     side.join()
     together.drop_points(points + before)
     return {"way": way, "held": steps, "slowest_ms": load["slowest_ms"], "middle_ms": load["middle_ms"], "wrong": load["wrong_count"],

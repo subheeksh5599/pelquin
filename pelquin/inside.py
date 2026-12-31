@@ -9,7 +9,6 @@ kernel's log of a machine that was captured, and "carried" to the log of a copy.
 It can also stop at an error instead of a line: see do_catch.
 """
 import ast
-import asyncio.events
 import functools
 import gc
 import inspect
@@ -294,7 +293,8 @@ class Debugger:
             self.state, self.thread, self.frame, self.error = "waiting", threading.get_ident(), frame, error
             mine = [f for f in (frame, *above(frame)) if is_program(f) and f.f_code.co_name != "<module>"]
             self.last = mine[-1] if mine else frame
-            if asyncio.events._get_running_loop() is not None:
+            loops = sys.modules.get("asyncio.events")  # not imported here: that takes a while, and a program without it has no loop
+            if loops and loops._get_running_loop() is not None:
                 self.patience, self.note = LOOP_DECIDE_WITHIN, ONE_LOOP
         self.listen_to_virtax()
         self.reached.set()

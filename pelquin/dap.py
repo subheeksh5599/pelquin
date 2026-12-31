@@ -37,6 +37,7 @@ class Virtax:
         self.machine, self.pid, self.network, self.name = machine, pid, network, name
         self.all = [machine, *others]
         self.first = []                      # the captures taken before anybody waits
+        self.quiet = None                    # what can keep several machines quiet while they are captured
 
     def ask(self, *words):
         return live.pelquin(self.machine, self.pid, *words)
@@ -45,10 +46,18 @@ class Virtax:
         from pelquin import together
         live.put_in(self.machine)
         self.addresses = [together.address(m) for m in self.all] if self.all[1:] else []
+        try:
+            self.ask("enter")                # now, while everything it needs is at hand; right after a capture it takes longer
+        except live.Failed:
+            pass                             # setting the breakpoint tries again, and says why
         self.first = together.prepare(self.all, self.name)
+        if self.all[1:]:
+            self.quiet = together.get_quiet(self.all)
 
     def forget(self):
         """Removes the first captures, and takes Pelquin out of the live machine. Called at the end, whether or not a copy was made."""
+        for one in self.quiet or []:
+            one.end()
         try:
             while self.first:
                 live.vx("point", "remove", self.first.pop())
@@ -72,7 +81,7 @@ class Virtax:
         points, copies = [], []
         try:
             if self.all[1:]:
-                points, _ = together.capture_live(self.all, self.name)
+                points, _ = together.capture_live(self.all, self.name, self.quiet)
                 copies = together.start_copies(points, self.name, self.network)
                 together.rejoin(copies, self.addresses)
                 session = together.Together(copies, self.pid, self.network, self.name, self.addresses)

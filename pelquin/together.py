@@ -7,8 +7,8 @@ sends after its capture may reach another before that one's. There are two ways 
 While they run, which is how live machines are captured (capture_quietly, and see quiet.py):
 
     keep quiet A, B       each keeps what it sends in its own kernel, and goes on working
-    capture A, B          each is held only for its own capture, and says in its kernel's log when that was
-    let go A, B           once both have said so; what was kept goes out then, and none of it is lost
+    capture A, B          each is held only for its own capture, and reads in its kernel's log when that was
+    A and B go on         each once both were captured, which they tell each other; what was kept goes out, none of it is lost
 
 While they stand still, which is how copies are captured, and live machines that cannot be kept quiet (capture_together):
 
@@ -46,7 +46,8 @@ from .session import Session, once_it_runs, remove_machine
 
 SETTLE = 1.5  # seconds before the copies start: right after a capture the live machines need the processors to catch up
 HELD_AT_MOST = 3.0  # seconds; then the live machines go on and the breakpoint is lost
-QUIET_WITHIN = 2.0  # seconds a machine has to begin keeping what it sends
+READY_WITHIN = 20.0  # seconds to start what keeps a machine quiet; nobody waits for that yet
+QUIET_WITHIN = 1.0  # seconds a machine has to begin keeping what it sends
 
 WITH_EITHER = """py=$1 pl=$2; shift 2
 if command -v python3 > /dev/null; then exec python3 -c "$py" "$@"; fi
@@ -108,13 +109,14 @@ class NotQuiet(Failed):
 
 
 class Quiet:
-    """One live machine that keeps what it sends, from "quiet" until go_on(). It ends that by itself after HELD_AT_MOST."""
+    """One live machine that can keep what it sends for a moment. It is started early, and does nothing until keep()."""
 
     def __init__(self, machine):
         self.words = queue.Queue()
         self.command = subprocess.Popen(["vx", "machine", "exec", "--input", machine, "--", "sh", "-c", WITH_EITHER, "quiet", *scripts("quiet"),
                                          str(HELD_AT_MOST)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         threading.Thread(target=self.listen, daemon=True).start()
+        self.at = f"{address(machine)}:{self.until('ready', time.perf_counter() + READY_WITHIN)}"
 
     def listen(self):
         for line in self.command.stdout:
@@ -122,50 +124,63 @@ class Quiet:
         self.words.put("")  # the command has ended
 
     def until(self, word, end):
-        """Waits for the word and gives back None, or gives back what was said instead."""
+        """Waits for the word and gives back what came with it."""
         said = []
         while True:
             try:
                 said.append(self.words.get(timeout=max(end - time.perf_counter(), 0.01)))
             except queue.Empty:
-                return "; ".join(said) or "no answer"
-            if said[-1] == word:
-                return None
+                raise NotQuiet("; ".join(said) or "no answer") from None
+            if said[-1] == word or said[-1].startswith(word + " "):
+                return said[-1][len(word) + 1:]
             if said[-1] in ("", "late") or said[-1].startswith("no: "):
-                return "; ".join(filter(None, said)) or "it ended"
+                raise NotQuiet("; ".join(filter(None, said)) or "it ended")
 
-    def go_on(self):
+    def tell(self, line):
         try:
-            self.command.stdin.write("go on\n")
-            self.command.stdin.close()
+            self.command.stdin.write(line + "\n")
+            self.command.stdin.flush()
         except (OSError, ValueError):
             pass  # it has ended by itself
 
     def end(self):
-        """Waits until the machine sends again, and says whether it did not do so too early."""
-        why = self.until("went on", time.perf_counter() + HELD_AT_MOST + 2)
+        """The machine sends again at the latest now."""
         try:
+            self.command.stdin.close()
             self.command.wait(5)
+        except OSError:
+            pass
         except subprocess.TimeoutExpired:
             self.command.kill()  # the part in the machine is on its own, and has its own end
-        return why
 
 
-def capture_quietly(machines, name, quiet=lambda: None):
+def get_quiet(machines):
+    """Starts what capture_quietly needs, or says None if one of the machines cannot do it."""
+    begun = []
+    try:
+        for machine in machines:
+            begun.append(Quiet(machine))
+        return begun
+    except (Failed, OSError):
+        for one in begun:
+            one.end()
+        return None
+
+
+def capture_quietly(machines, name, held, quiet=lambda: None):
     """Points of all machines, taken while none of them could reach another, and how long that was. They ran meanwhile."""
-    taken, steps = {}, {}
+    taken, steps, word = {}, {}, os.urandom(8).hex()
     begun = time.perf_counter()
 
     def step(what):
         steps[what] = round((time.perf_counter() - begun) * 1000)
 
-    held = [Quiet(m) for m in machines]
-    why = None
     try:
         try:
             for one in held:
-                if why := one.until("quiet", begun + QUIET_WITHIN):
-                    raise NotQuiet(f"a machine cannot keep what it sends for a moment: {why}")
+                one.tell(f"keep {word} " + " ".join(other.at for other in held if other is not one))
+            for one in held:
+                one.until("quiet", begun + QUIET_WITHIN)
             step("quiet_ms")
             quiet()
 
@@ -174,28 +189,33 @@ def capture_quietly(machines, name, quiet=lambda: None):
             each(take, range(len(machines)))
             step("asked_ms")
             for one in held:
-                if why := one.until("captured", begun + HELD_AT_MOST):
-                    raise Failed(f"the captures were not taken within {HELD_AT_MOST} s, so the live machines went on ({why})")
+                one.until("captured", begun + HELD_AT_MOST)  # "late" comes before it if one had to go on too early
             step("taken_ms")
+            for one in held:
+                one.tell("go on")
+                one.until("went on", begun + HELD_AT_MOST + 1)
+            step("going_on_ms")
+        except NotQuiet as error:
+            if taken:
+                raise Failed(f"the machines could not be captured at one moment, and went on: {error}") from None
+            raise
         finally:
             for one in held:
-                one.go_on()
-            early = [w for w in each(Quiet.end, held) if w]
-            step("going_on_ms")
-        if early:  # one may have sent something before the other was captured
-            raise Failed(f"a live machine went on too early: {early[0]}")
+                threading.Thread(target=one.end).start()  # it tidies up, and nobody waits for that
     except BaseException:
         drop_when_written([p["id"] for p in taken.values()])
         raise
     return [taken[i]["id"] for i in range(len(machines))], steps
 
 
-def capture_live(machines, name):
-    """Points of live machines from one moment, in the way that keeps their users waiting least."""
-    try:
-        return capture_quietly(machines, name)
-    except NotQuiet:
-        return capture_together(machines, name)
+def capture_live(machines, name, held=None):
+    """Points of live machines from one moment, in the way that keeps their users waiting least. `held` is from get_quiet."""
+    if held:
+        try:
+            return capture_quietly(machines, name, held)
+        except NotQuiet:
+            pass
+    return capture_together(machines, name)
 
 
 def drop_when_written(points):

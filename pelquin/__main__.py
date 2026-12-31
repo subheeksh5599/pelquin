@@ -244,6 +244,18 @@ def set_everywhere(root, do, arguments):
     return answer
 
 
+def enter(root):
+    """Gets Pelquin into all processes and sets nothing. One after the other, so that the others can serve meanwhile."""
+    entered = []
+    for pid in family(root):
+        try:
+            attach(pid, pid != root)
+            entered.append(pid)
+        except (OSError, Refused):
+            pass  # setting the breakpoint tries again, and says why
+    return {"entered": entered}
+
+
 def wait(root, timeout):
     """Until a request has stopped in one of the processes. The breakpoint is then taken back in all others."""
     end = time.monotonic() + timeout
@@ -391,7 +403,7 @@ def main():
     e.add_argument("--unexpected", action="store_true", help="not at errors that an `except` around them names")
     w = sub.add_parser("wait", help="wait until a request reaches the line")
     w.add_argument("--timeout", type=float, default=60)
-    for name, text in (("status", "say what the breakpoint is doing"), ("disarm", "take the breakpoint back"),
+    for name, text in (("enter", "get into the program, and set nothing yet"), ("status", "say what the breakpoint is doing"), ("disarm", "take the breakpoint back"),
                        ("release", "this is the original: let the request go on"), ("hold", "this is a copy: stay at the line"),
                        ("view", "show the line, the stack and the values"), ("look", "say what there is to debug, without touching it"),
                        ("leave", "take Pelquin out of every program in this machine")):
@@ -417,8 +429,8 @@ def main():
             answer = set_everywhere(root, "catch", a)
         elif do == "wait":
             answer = wait(root, a["timeout"])
-        elif do in ("status", "disarm", "look"):
-            answer = {"status": status, "disarm": disarm, "look": look}[do](root)
+        elif do in ("enter", "status", "disarm", "look"):
+            answer = {"enter": enter, "status": status, "disarm": disarm, "look": look}[do](root)
         elif do == "leave":
             answer = leave()
         else:
