@@ -197,7 +197,7 @@ tests/run.sh
 To try the debugger by hand, start the shop and open a shell in it:
 
 ```sh
-docker run -d --rm --name pelquin-dev pelquin-shop:dev
+docker run -d --rm --cap-add SYS_PTRACE --name pelquin-dev pelquin-shop:dev
 docker exec -it pelquin-dev bash
 ```
 
@@ -212,7 +212,7 @@ python -m pelquin 1 change discount "Decimal('0.15')"
 python -m pelquin 1 step run
 ```
 
-There is no copy here, so `hold` stops the one shop there is. Say it within 10 seconds, or the request goes on. `docker stop pelquin-dev` ends it.
+`SYS_PTRACE` lets one program enter another, which Linux does not allow in a container otherwise. There is no copy here, so `hold` stops the one shop there is. Say it within 10 seconds, or the request goes on. `docker stop pelquin-dev` ends it.
 
 ## Before you use it on a real server
 

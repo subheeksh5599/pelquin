@@ -15,7 +15,7 @@ from window import ROOT, debug_in_a_window, judge
 
 CODE = sys.argv[1] if len(sys.argv) > 1 else "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
 SHOP = f"pelquin-window-{os.getpid()}"
-started = docker("run", "-d", "--rm", "--name", SHOP, "--memory", "1g", "--network", "none", test_dap.IMAGE)
+started = docker("run", "-d", "--rm", "--name", SHOP, "--memory", "1g", "--cap-add", "SYS_PTRACE", "--network", "none", test_dap.IMAGE)
 if started.returncode:
     sys.exit(started.stderr)
 try:

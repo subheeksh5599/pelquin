@@ -262,7 +262,7 @@ if __name__ == "__main__":
     built = docker("build", "-q", "-t", IMAGE, ROOT)
     if built.returncode:
         sys.exit(built.stderr)
-    started = docker("run", "-d", "--rm", "--name", SHOP, "--memory", "1g", "--network", "none", "-e", "PYTHONDONTWRITEBYTECODE=1", IMAGE)
+    started = docker("run", "-d", "--rm", "--name", SHOP, "--memory", "1g", "--cap-add", "SYS_PTRACE", "--network", "none", "-e", "PYTHONDONTWRITEBYTECODE=1", IMAGE)
     if started.returncode:
         sys.exit(started.stderr)
     try:

@@ -28,11 +28,18 @@ def round_of(with_breakpoints):
 
     def stopper():
         while not over.wait(2):
-            ask("break", f"{APP}:{TOTAL}")
-            ask("wait")
-            time.sleep(HOLD)
-            ask("release")
-            stops.append(1)
+            try:
+                ask("break", f"{APP}:{TOTAL}")
+                ask("wait", "--timeout", "5")
+                time.sleep(HOLD)
+                ask("release")
+                stops.append(1)
+            except AssertionError as error:
+                if over.is_set() and "no request reached the line" in str(error):  # it was set after the last customer
+                    ask("disarm")
+                else:
+                    bad.append(str(error))
+                return
 
     side = threading.Thread(target=stopper)
     if with_breakpoints:
@@ -53,4 +60,4 @@ def round_of(with_breakpoints):
 
 result = {"alone": round_of(False), "with breakpoints": round_of(True)}
 print(json.dumps(result, indent=2))
-sys.exit(any(r["not answered well"] or r["slowest_ms"] >= 500 for r in result.values()))
+sys.exit(any(r["not answered well"] or r["slowest_ms"] >= 500 for r in result.values()) or not result["with breakpoints"]["stops"])
