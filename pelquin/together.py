@@ -27,7 +27,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .live import HERE, Failed, inside, made, vx
+from .live import HERE, Failed, NoAnswer, inside, made, vx
 from .session import Session, once_it_runs, remove_machine
 
 SETTLE = 1.5  # seconds before the copies start: right after a capture the live machines need the processors to catch up
@@ -103,7 +103,7 @@ def capture_together(machines, name, paused=lambda: None):
             left = HELD_AT_MOST - (time.perf_counter() - begun)
             try:
                 each(lambda d: vx("disk", "wait", d, timeout=max(left, 0.1)), [d["disk"] for p in asked for d in p["disks"]])
-            except subprocess.TimeoutExpired:
+            except NoAnswer:
                 raise Failed(f"the captures were not taken within {HELD_AT_MOST} s, so the live machines went on") from None
             step("taken_ms")
         finally:

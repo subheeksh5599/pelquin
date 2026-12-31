@@ -175,6 +175,8 @@ def main(words=None, prog="python3 -m pelquin.terminal"):
     a = p.parse_args(words)
     if (a.where is None) == (a.error is None) or (a.unexpected and a.where):
         p.error("say either FILE:LINE or --error, with --if if you like")
+    if a.where and not re.search(r".:[1-9]\d*$", a.where):
+        p.error(f"{a.where!r} is not FILE:LINE, such as /srv/app.py:18")
     if a.where:
         ask, what = ["break", a.where, *(["--if", a.condition] if a.condition else [])], f"a request to reach {a.where}"
     else:

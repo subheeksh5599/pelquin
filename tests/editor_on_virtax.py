@@ -3,8 +3,8 @@ import queue
 import sys
 import threading
 
-from shop_on_virtax import buy, check, open_shop, run, say, sql  # noqa: I001, it finds pelquin
-from pelquin.live import made, pelquin, vx
+from shop_on_virtax import gone, buy, check, open_shop, run, say, sql  # noqa: I001, it finds pelquin
+from pelquin.live import made, vx
 from test_dap import TOTAL, Editor
 
 COUNT = "SELECT count(*) FROM orders WHERE customer = 'mira'"
@@ -49,7 +49,7 @@ def main():
     editor = Editor(sys.executable, "-m", "pelquin.dap")
     editor.begin(shop, {"line": TOTAL}, pid=int(pid), network=copies)
     editor.end()
-    check("closing the editor early takes the breakpoint back", pelquin(shop, pid, "status")["state"] == "idle" and buy(shop, "ada") == 200)
+    check("closing the editor early takes the breakpoint back, and Pelquin out", gone(shop) and buy(shop, "ada") == 200)
 
 
 if __name__ == "__main__":

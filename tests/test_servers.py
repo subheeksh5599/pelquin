@@ -223,4 +223,7 @@ class Servers(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] in (["1/2"], ["2/2"]):  # two containers do one half each, at the same time
+        names = unittest.TestLoader().getTestCaseNames(Servers)
+        sys.argv[1:] = [f"Servers.{n}" for n in names[int(sys.argv[1][0]) - 1::2]]
     unittest.main()

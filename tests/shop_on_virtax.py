@@ -93,6 +93,11 @@ def line_of(text):
         return next(i for i, l in enumerate(f, 1) if text in l)
 
 
+def gone(machine):
+    """Whether nothing of Pelquin is in the machine: no files and no sockets."""
+    return inside(machine, "sh", "-c", "[ ! -e /run/pelquin ] && echo gone || ls -R /run/pelquin").strip() == "gone"
+
+
 def sql(machine, text):
     return inside(machine, "psql", "-U", "postgres", "-h", "/run/postgresql", "shop", "-Atc", text).strip()
 

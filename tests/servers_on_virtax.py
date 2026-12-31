@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from shop_on_virtax import HERE, IMAGE, check, in_time, inside, made, run, say, vx  # noqa: I001, it records what is made, so that it can be removed
+from shop_on_virtax import HERE, IMAGE, check, gone, in_time, inside, made, run, say, vx  # noqa: I001, it records what is made, so that it can be removed
 from terminal_on_virtax import left
 from test_servers import APPS, AWAIT, SYNC
 from pelquin import together
@@ -86,7 +86,7 @@ def one_stop(what, server, pid, port, client, copies, line, name, seconds=26, mi
 def big_memory(live, client):
     """How long the captures of a machine with much in its memory hold it up. No copy: there is no room for a second one here."""
     size = 2 << 30
-    program = f"import os, http.server\nfull = bytearray(os.urandom(1 << 20) * {size >> 20})\nclass H(http.server.BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'ok')\n def log_message(*a): pass\nhttp.server.ThreadingHTTPServer(('', 9400), H).serve_forever()"
+    program = f"import os, http.server\nfull = bytearray({size})\nfor i in range(0, {size}, 1 << 20): full[i:i + (1 << 20)] = os.urandom(1 << 20)\nclass H(http.server.BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'ok')\n def log_message(*a): pass\nhttp.server.ThreadingHTTPServer(('', 9400), H).serve_forever()"
     big = machine("big", live, "3G", ("python", "-c", program))
     opened(big, 9400)
     url = f"http://{together.address(big)}:9400"
@@ -123,7 +123,7 @@ def killed(server):
     r = subprocess.run([*ask, "clean", "--yes"], cwd=f"{HERE}/..", capture_output=True, text=True)
     check("pelquin clean removes them, and only them", r.returncode == 0 and left() == before, f"{left()}; {r.stdout[-400:]}{r.stderr[-300:]}")
     r = subprocess.run([*ask, "leave", server], cwd=f"{HERE}/..", capture_output=True, text=True)
-    check("pelquin leave takes it out of the live machine", "Taken out of 3" in r.stdout and not inside(server, "sh", "-c", "ls /run/pelquin 2> /dev/null || true").strip(), r.stdout + r.stderr)
+    check("pelquin leave takes it out of the live machine", "Taken out of 4" in r.stdout and gone(server), r.stdout + r.stderr)
 
 
 def gunicorn(server):
@@ -145,8 +145,8 @@ def main():
     opened(server, 9302)
     time.sleep(3)  # until all three workers are there
     parent = gunicorn(server)
-    owners = inside(server, "sh", "-c", f"for p in {parent} $(cat /proc/{parent}/task/{parent}/children); do stat -c %u /proc/$p; done").split()
-    check("gunicorn's three workers do not run as root", owners == ["0"] + ["65534"] * 3, owners)
+    owners = inside(server, "sh", "-c", f"for p in /proc/[0-9]*; do read -r _ _ _ up _ < $p/stat && [ \"$up\" = {parent} ] && stat -c %u $p; done 2> /dev/null; true").split()
+    check("gunicorn's three workers do not run as root", owners == ["65534"] * 3, owners)
     r = subprocess.run([sys.executable, "-m", "pelquin.cli", "check", server, "--pid", gunicorn(server)], cwd=f"{HERE}/..", capture_output=True, text=True)
     say("pelquin check says:\n" + r.stdout + r.stderr)
     check("pelquin check finds all there is to need", r.returncode == 0 and r.stdout.count("process ") == 4)

@@ -15,9 +15,18 @@ class Failed(Exception):
     pass
 
 
+class NoAnswer(Failed):
+    """virtax took too long."""
+
+
 def vx(*words, data=None, timeout=180):
-    r = subprocess.run(["vx", *words], input=data, stdin=None if data is not None else subprocess.DEVNULL,
-                       capture_output=True, timeout=timeout)
+    try:
+        r = subprocess.run(["vx", *words], input=data, stdin=None if data is not None else subprocess.DEVNULL,
+                           capture_output=True, timeout=timeout)
+    except FileNotFoundError:
+        raise Failed("`vx`, virtax's command line, is not on the PATH; Pelquin does everything with it") from None
+    except subprocess.TimeoutExpired:
+        raise NoAnswer(f"vx {' '.join(words[:3])}: no answer within {timeout} s") from None
     if r.returncode:
         raise Failed(f"vx {' '.join(words[:3])}: {(r.stderr or r.stdout).decode(errors='replace').strip()}")
     return r.stdout.decode(errors="replace")

@@ -4,8 +4,8 @@ import subprocess
 import sys
 import threading
 
-from shop_on_virtax import APP, HERE, buy, check, line_of, once_armed, open_shop, run, sql  # noqa: I001, it finds pelquin
-from pelquin.live import made, pelquin, vx
+from shop_on_virtax import gone, APP, HERE, buy, check, line_of, once_armed, open_shop, run, sql  # noqa: I001, it finds pelquin
+from pelquin.live import made, vx
 
 LINE = line_of("total = price")
 COUNT = "SELECT count(*) FROM orders WHERE customer = 'mira'"
@@ -49,7 +49,7 @@ def main():
     shown, answer, code = debug(shop, pid, ["--error"], ["q"])
     check("--error stops at the error", code == 0 and "raised CheckViolation" in shown and "total = Decimal('-3080')" in shown)
     check("nothing is left behind after it", left() == before, f"{before} before, {left()} after")
-    check("the live shop is not stopped", pelquin(shop, pid, "status")["state"] == "idle" and buy(shop, "ada") == 200)
+    check("Pelquin has left the live shop, which goes on", gone(shop) and buy(shop, "ada") == 200)
 
 
 if __name__ == "__main__":

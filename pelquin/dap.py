@@ -9,6 +9,7 @@ import os
 import posixpath
 import queue
 import re
+import select
 import shlex
 import signal
 import sys
@@ -498,6 +499,9 @@ def main(backend=Virtax):
     signal.signal(signal.SIGTERM, killed)
     try:
         adapter.serve()
+        end = time.monotonic() + 2                     # let the editor hang up first, or it reports a broken connection
+        while (left := end - time.monotonic()) > 0 and select.select([0], [], [], left)[0] and os.read(0, 65536):
+            pass
     finally:
         sys.stderr.flush()
         os._exit(0)                                    # do not wait for a `wait` that is still running in the machine
