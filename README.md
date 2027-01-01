@@ -10,13 +10,13 @@
 ![live requests failed: 0 of 184,000](https://img.shields.io/badge/live%20requests%20failed-0%20of%20184%2C000-2ecc71)
 [![license MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-[![Watch the demo: the live shop goes on above, the copy stands at line 18 below](docs/video.png)](demo/session.mp4)
+[![Watch the demo: the live shop goes on above, the copy stands at line 18 below](docs/video.png)](https://youtu.be/EZL63owEQIE)
 
 Pelquin is a debugger for live systems. When a request reaches the line you chose, **virtax copies the whole running system**: the app, its database and the open connections between them. Your users go on. You get the copy, standing at that line, with a real debugger attached. Step, step back, or try three fixes at once on the real data. The live server is never the one that stops for you.
 
-### ▶ [See it run, 2:51](demo/session.mp4) · ▶ [The animation alone, 1:54](demo/pelquin.mp4)
+### ▶ [See it run, 2:51](https://youtu.be/EZL63owEQIE) · ▶ [The animation alone, 1:54](demo/pelquin.mp4)
 
-The animation explains Pelquin. "See it run" opens with a minute of that animation. The rest is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. It was recorded before the last speed-up. The recording plays at its real speed, and only VS Code's start is left out.
+The animation explains Pelquin. "See it run" opens with a minute of that animation. The rest is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. It was recorded before version 0.9.1. It says that both machines stand still for a moment, and now [they keep running](#two-machines-at-one-moment). The same video is [in this repository](demo/session.mp4). The recording plays at its real speed, and only VS Code's start is left out.
 
 **[ See it in one command ↓ ](#-see-it-in-one-command)** · **[ Run it locally ↓ ](#run-it-locally)** · **[ Install ↓ ](#install)** · **[ Architecture ↓ ](#architecture)** · **[ Proof ↓ ](#whats-real-the-status-table)**
 
