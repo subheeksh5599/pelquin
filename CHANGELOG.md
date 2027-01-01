@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1, 1 January 2027
+
+- Several live machines go on working while they are captured together. Each only keeps what it sends until all are captured. On GitHub's slow machines, 9 of 10 rounds stayed under half a second, and 5 of 10 with the pause from before.
+- Pelquin enters the program before the first capture, not after it.
+- `--unexpected`, and two machines in VS Code, were run on virtax.
+- Found while testing: a queue on the network card loses packets when it is taken off, and some customers waited a second. The packet filter keeps them now.
+
 ## 0.9.0, 31 December 2026
 
 The first version that can be installed.

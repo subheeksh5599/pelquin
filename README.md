@@ -7,7 +7,7 @@
 [![tests](https://github.com/subheeksh5599/pelquin/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/subheeksh5599/pelquin/actions/workflows/tests.yml)
 ![runs on virtax](https://img.shields.io/badge/runs%20on-virtax-0B2821)
 ![Python 3.14](https://img.shields.io/badge/debugs-Python%203.14-3776AB)
-![live requests failed: 0 of 88,000](https://img.shields.io/badge/live%20requests%20failed-0%20of%2088%2C000-2ecc71)
+![live requests failed: 0 of 168,000](https://img.shields.io/badge/live%20requests%20failed-0%20of%20168%2C000-2ecc71)
 [![license MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
 [![Watch the demo: the live shop goes on above, the copy stands at line 18 below](docs/video.png)](https://youtu.be/PgUL3hZKO50)
@@ -16,7 +16,7 @@ Pelquin is a debugger for live systems. When a request reaches the line you chos
 
 ### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50) · ▶ [See it run, 2:51](demo/session.mp4)
 
-The demo explains Pelquin with animation. "See it run" opens with a minute of that animation. The rest is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. The recording plays at its real speed, and only VS Code's start is left out.
+The demo explains Pelquin with animation. "See it run" opens with a minute of that animation. The rest is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. It was recorded before the last speed-up. The recording plays at its real speed, and only VS Code's start is left out.
 
 **[ See it in one command ↓ ](#-see-it-in-one-command)** · **[ Run it locally ↓ ](#run-it-locally)** · **[ Install ↓ ](#install)** · **[ Architecture ↓ ](#architecture)** · **[ Proof ↓ ](#whats-real-the-status-table)**
 
@@ -49,16 +49,19 @@ The copy is the product: **break → capture → copy → debug → throw away.*
 
 ## Speed
 
-The goal is that no live request takes half a second. On GitHub's small machines (2 processors) Pelquin reaches it in some runs and misses it in others:
+The goal is that no live request takes half a second. On GitHub's small machines Pelquin reaches it in most rounds now, but not in all. It depends a lot on the processor that GitHub hands out:
 
 | Slowest live request | While the breakpoint is set | From the breakpoint on |
 |---|---|---|
-| Shop and database on two machines, **best run**, an older version | not measured apart | **363 ms**, 20 of 20 rounds under half a second |
-| The same, version 0.9 | not measured apart | **1011 ms**, 1 of 20 rounds under half a second |
-| The same, **worst full run**, an older version | not measured apart | **2382 ms**. A run that broke off before it, out of memory, had up to 9.3 s |
-| Shop and database on one machine, 3 rounds | 473 to 544 ms | 465 to 512 ms |
-| gunicorn, three processes, 4 rounds | 807 to **1724 ms** | 211 to 251 ms |
-| uvicorn, one event loop, 2 rounds | 327 to 360 ms | 195 to 241 ms |
+| Shop and database on two machines, a fast processor, 10 rounds | up to 240 ms | up to **267 ms**, 10 of 10 rounds under half a second |
+| The same, a slow processor, 10 rounds | up to 495 ms | up to **672 ms**, 9 of 10 rounds under half a second |
+| The same rounds on the slow one, the old way, with both machines paused | up to 576 ms | up to **1078 ms**, 5 of 10 |
+| Shop and database on one machine, 3 rounds | 497 to 544 ms | 435 to 444 ms |
+| gunicorn, three processes, 2 rounds | 492 to 707 ms | 151 to 169 ms |
+| uvicorn, one event loop, 1 round | 398 ms | 208 ms |
+| A machine with 2 GB in use, its first capture | **2011 ms** | 47 ms at the second capture |
+
+Older versions were slower: up to 2382 ms in a full run with two machines, and up to 1724 ms with gunicorn. A run that broke off, out of memory, had up to 9.3 s.
 
 No live request failed in any of the full runs. Most of the wait is not the capture itself: GitHub's machines are virtual machines, where virtax leaves a machine slow for a while after a capture, and its source says that a physical server does not have this. Pelquin has not been measured on one yet. [All numbers](docs/measured.md).
 
@@ -103,7 +106,7 @@ No live request failed in any of the full runs. Most of the wait is not the capt
 ## What is new
 
 - **A breakpoint that stops only in a copy.** The live request goes on, and the copy stands at the same line with the debugger inside.
-- **Several machines copied at one moment,** with the open connection between them going on in the copies. virtax captures one machine at a time; [`together.py`](pelquin/together.py) and [`rejoin.py`](pelquin/rejoin.py) add this from outside.
+- **Several machines copied at one moment,** with the open connection between them going on in the copies. virtax captures one machine at a time; [`together.py`](pelquin/together.py), [`quiet.py`](pelquin/quiet.py) and [`rejoin.py`](pelquin/rejoin.py) add this from outside, and both machines keep running meanwhile.
 - **Step back that takes the database back too,** because every step is a virtax point.
 
 Everything in this repository was written from nothing in December 2026. It uses virtax, Python and the projects named in the [tech stack](#tech-stack).
@@ -227,16 +230,18 @@ Each step is captured first. A step back starts a new machine from the capture b
 Most apps have their database on another machine, and that is the hard part. virtax captures each machine at an instant of its own, and two such captures don't fit together: the shop could remember an answer that its database has not given yet.
 
 ```
-pause shop, pause database       both stand still
-capture shop, capture database   neither can send, receive or work anything out in between
-resume shop, resume database     only once both captures were really taken
+keep shop, keep database         each keeps what it sends in its own kernel, and goes on working
+capture shop, capture database   each is held only for its own capture, and sees in its kernel's log when that was
+both send again                  once both were captured, which they tell each other directly
 ```
+
+Nothing that one sends after its capture can reach the other before that one's. That is all two captures need to fit together, so the machines don't have to stand still for each other. The live packets only wait, and none is lost. If a machine can't do this, Pelquin pauses both and captures them while they stand still. That works too, but on GitHub's slow machines it takes longer.
 
 A packet that was on its way is in neither copy. That is what a lost packet is, and TCP sends it again.
 
 virtax gives every copy a new address, and drops what is sent from any other. So the old addresses come back on a small tunnel between the copies, and **the open database connection goes on inside it**. The test also captures the machines one after the other, without a pause, and shows that those copies do not fit.
 
-**Result: 120 of 120 copies were right, in six full runs of 20 rounds with customers buying. None of the 88,000 live requests failed.**
+**Result: 220 of 220 copies were right, in eleven full runs of 20 rounds with customers buying. None of the 168,000 live requests failed.** In 40 of these rounds the machines kept what they sent, as above, and in 180 they were paused.
 
 ---
 
@@ -266,6 +271,7 @@ virtax gives every copy a new address, and drops what is sent from any other. So
 | [`__main__.py`](pelquin/__main__.py) | Runs in the machine, next to the program. Finds all processes of the server and gets Pelquin into them |
 | [`live.py`](pelquin/live.py) | Runs on your computer. Has virtax capture the machine and start the copy |
 | [`together.py`](pelquin/together.py) | Captures several machines at one moment, and starts their copies |
+| [`quiet.py`](pelquin/quiet.py), [`quiet.pl`](pelquin/quiet.pl) | Keep what a live machine sends, until all machines are captured. With Python or with Perl |
 | [`rejoin.py`](pelquin/rejoin.py), [`rejoin.pl`](pelquin/rejoin.pl) | Give the copies their old addresses back, with Python or with Perl |
 | [`session.py`](pelquin/session.py) | Steps, steps back and tries |
 | [`terminal.py`](pelquin/terminal.py), [`dap.py`](pelquin/dap.py) | The terminal debugger, and the standard debugger protocol that VS Code speaks |
@@ -388,11 +394,13 @@ python -m pelquin 1 step run
 ## Engineering decisions & the hard problems
 
 - **"Captured" is not "taken".** `vx machine capture` answers when the cluster has agreed on the capture, and a resume can overtake it. Pelquin waits for the frozen disk in the point before it lets both machines go on. Without that, two copies might not be from one moment.
+- **Machines need not stand still to fit together.** Pausing both was right, but virtax looks at a paused machine again only after its capture is written down, which took up to half a second. Now each goes on right after its own capture, and only its packets wait. On the same computer that took the slowest request from 585 to 466 ms in the middle.
+- **A queue on the network card loses packets.** The first version held the packets with Linux's `tc`. Linux drops what is sent in the moment such a queue is taken off, and a connection whose first packet is lost waits a whole second. The packet filter holds them now, and the spikes of one second are gone.
 - **The slow capture comes first.** A machine's first capture writes all of its memory, later ones only what changed. So Pelquin takes the first one when the breakpoint is set, before anybody stands at the line.
 - **A sleeping server doesn't let you in.** A program enters a debugger only between two lines of Python, and an idle server runs none. Pelquin wakes it with a signal that the program handles anyway, and never sends one that it doesn't.
 - **A server is more than one process.** The breakpoint goes into all of them, and into those that start or are still loading while you wait. The first one hit wins, and it is taken back everywhere else.
 - **An event loop is not a thread.** In an async server, one waiting request makes all others of that process wait. Pelquin sees that, warns you, and lets go after 4 seconds.
-- **A pause must always end.** While two machines are held, a separate program watches. If Pelquin itself dies or takes too long, that one lets them go on.
+- **A pause must always end.** If Pelquin dies or takes too long while machines keep their packets or are paused, they go on without it. The packet filter's rules belong to the program that made them, so the kernel removes them even if that one is killed.
 - **Nothing on the live disk.** Pelquin's files are in the machine's memory only, and are removed at the end.
 
 ---
@@ -403,13 +411,15 @@ Every line ran on a real virtax cluster, made from nothing by [`ci/cluster.sh`](
 
 | Capability | Status | Proof |
 |---|---|---|
-| **App and database copied at one moment**, with customers buying | **Real:** 120 of 120 copies right, 88,000 live requests, none failed | [`two_on_virtax.py`](tests/two_on_virtax.py) |
+| **App and database copied at one moment**, with customers buying | **Real:** 220 of 220 copies right, 168,000 live requests, none failed | [`two_on_virtax.py`](tests/two_on_virtax.py) |
 | **Breakpoint in a live server**, copy at the line, live database left alone | **Real** | [`on_virtax.py`](tests/on_virtax.py) |
 | **Step back**, program and database together | **Real:** 48 of 48 in a row | [`limits_on_virtax.py`](tests/limits_on_virtax.py) |
 | **Several fixes at once**, from the terminal | **Real** | [`terminal_on_virtax.py`](tests/terminal_on_virtax.py) |
 | **The whole session across two machines:** try a fix, step back over the `INSERT`, finish the order | **Real** | [`terminal_two_on_virtax.py`](tests/terminal_two_on_virtax.py) |
 | **VS Code**, a real window, step back among its buttons | **Real** | [`window_on_virtax.py`](tests/window_on_virtax.py) |
+| **VS Code with two machines,** copied together with `"with"` | **Real** | [`two_window_on_virtax.py`](tests/two_window_on_virtax.py) |
 | **Stop on error** | **Real** | [`back_on_virtax.py`](tests/back_on_virtax.py) |
+| **Stop only at errors the program doesn't name,** with `--unexpected` | **Real** | [`unexpected_on_virtax.py`](tests/unexpected_on_virtax.py) |
 | **gunicorn with three processes, and uvicorn**, under load | **Real:** nobody waited longer than 251 ms from the breakpoint on | [`servers_on_virtax.py`](tests/servers_on_virtax.py) |
 | **11 minutes at the line**, then the order finished across both copies | **Real** | [`long_on_virtax.py`](tests/long_on_virtax.py) |
 | **Inside an open Redis transaction**, on a machine without Python, with a faked payment | **Real** | [`limits_on_virtax.py`](tests/limits_on_virtax.py) |
@@ -455,6 +465,7 @@ pelquin/
 │   ├── __main__.py           # Runs in the machine: finds the server's processes
 │   ├── live.py               # Has virtax capture and copy
 │   ├── together.py           # Several machines at one moment
+│   ├── quiet.py, quiet.pl    # Keeps what a live machine sends, for a moment
 │   ├── rejoin.py, rejoin.pl  # Old addresses for the copies
 │   ├── session.py            # Steps, steps back, tries
 │   ├── terminal.py           # The terminal debugger

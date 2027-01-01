@@ -1,5 +1,59 @@
 # What was measured
 
+The newest version is first, and [version 0.9.0](#version-090) and [what came before it](#before-version-09) follow. The goal is that no live request takes half a second. No live request failed in any run that came to its end.
+
+## Version 0.9.1
+
+31 December 2026 and 1 January 2027, virtax 0.1.28, on GitHub's machines for public repositories: 4 processors and 15 GB, shared by virtax, the live machines, the customers and the copies.
+
+### Two machines: kept quiet, or paused
+
+Before, both machines were paused while they were captured. Now each keeps what it sends for a moment and goes on working. To compare them, the rounds of one run took turns between the two ways, on the same computer. The shop is on one machine and its database on another, at 50 requests a second. Each way had 10 rounds in each run, and all copies were right.
+
+| Run | Processor | Way | Rounds under half a second | Slowest live request of a round, middle | Worst |
+|---|---|---|---|---|---|
+| 52979462223 | Xeon 6975P-C | paused | 10 of 10 | 245 ms | 293 ms |
+| | | **quiet** | **10 of 10** | 240 ms | 267 ms |
+| 52981065566 | EPYC 9V74 | paused | 5 of 10 | 585 ms | 1078 ms |
+| | | **quiet** | **9 of 10** | 466 ms | 672 ms |
+
+So it helps on the slow processor, and makes no difference on the fast one. The round that missed the goal had its slowest request 4 seconds after the breakpoint was hit, not at the capture.
+
+Two earlier tries are not in the table, because their code was changed afterwards:
+
+| Run | Processor | Paused | Quiet | What was wrong |
+|---|---|---|---|---|
+| 52971887726 | EPYC 7763 | 1 of 10 | **0 of 10**, up to 1036 ms | Each machine waited for word from outside before it sent again, which took a second |
+| 52975617223 | EPYC 9V74 | 2 of 10 | 7 of 10, up to **1015 ms** | The packets waited in a queue on the card, and Linux dropped some when it was taken off |
+
+What it costs: a packet that waited at the capture is not in the copy. TCP in the copy sends it again, and that can take some seconds longer than after a pause. In a small test on another computer, two copies talked again after 4.3 to 5.4 seconds, and after 1.3 to 2.0 with a pause.
+
+### One machine
+
+Run 53091894127, on a Xeon 6973P-C. That is another processor than in version 0.9.0 below, so the two can't be compared directly.
+
+| Live system | Requests a second | Preparing | At the breakpoint |
+|---|---|---|---|
+| The shop, with PostgreSQL | 50 | **544**, 497, 516 ms | 438, 435, 444 ms |
+| gunicorn, three processes | 20 | 492, **707** ms | 151, 169 ms |
+| uvicorn, one event loop | 20 | 398 ms | 208 ms |
+| 2 GB in use, the first capture, written after 12.8 s | 20 | **2011 ms** | |
+| 2 GB in use, the second one, written after 0.1 s | 20 | | 47 ms |
+
+"Preparing" and "at the breakpoint" are explained below. Preparing still misses the goal in three of six rounds, and a big machine's first capture misses it by far.
+
+### The runs
+
+All ended in `PASS`, which means that everything was right. The speed is reported apart from that.
+
+| Run | Processor | Files in [`tests/`](../tests) |
+|---|---|---|
+| 52964014826 | EPYC 9V45 | `unexpected_on_virtax.py`, `two_window_on_virtax.py`, `on_virtax.py`, `two_on_virtax.py`. Still with the pause: 13 of 20 rounds under half a second, up to 604 ms |
+| 52971887726, 52975617223, 52979462223, 52981065566 | see above | `two_on_virtax.py compare` |
+| 53091894127 | Xeon 6973P-C | `servers_on_virtax.py`, `terminal_two_on_virtax.py`, `two_window_on_virtax.py`, `unexpected_on_virtax.py`, `on_virtax.py` |
+
+## Version 0.9.0
+
 31 December 2026, version 0.9, virtax 0.1.28, on GitHub's machines for private repositories: 2 processors (AMD EPYC 9V74, except for the two machines and the single steps, see there) and 7 GB, shared by virtax, the live machines, the customers and the copies. The customers were on a machine that was never captured. The goal is that no live request takes half a second. No live request failed.
 
 ## One machine
