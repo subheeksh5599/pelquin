@@ -7,16 +7,16 @@
 [![tests](https://github.com/subheeksh5599/pelquin/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/subheeksh5599/pelquin/actions/workflows/tests.yml)
 ![runs on virtax](https://img.shields.io/badge/runs%20on-virtax-0B2821)
 ![Python 3.14](https://img.shields.io/badge/debugs-Python%203.14-3776AB)
-![live requests failed: 0 of 168,000](https://img.shields.io/badge/live%20requests%20failed-0%20of%20168%2C000-2ecc71)
+![live requests failed: 0 of 184,000](https://img.shields.io/badge/live%20requests%20failed-0%20of%20184%2C000-2ecc71)
 [![license MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-[![Watch the demo: the live shop goes on above, the copy stands at line 18 below](docs/video.png)](https://youtu.be/PgUL3hZKO50)
+[![Watch the demo: the live shop goes on above, the copy stands at line 18 below](docs/video.png)](demo/session.mp4)
 
 Pelquin is a debugger for live systems. When a request reaches the line you chose, **virtax copies the whole running system**: the app, its database and the open connections between them. Your users go on. You get the copy, standing at that line, with a real debugger attached. Step, step back, or try three fixes at once on the real data. The live server is never the one that stops for you.
 
-### ▶ [Watch the demo, 1:54](https://youtu.be/PgUL3hZKO50) · ▶ [See it run, 2:51](demo/session.mp4)
+### ▶ [See it run, 2:51](demo/session.mp4) · ▶ [The animation alone, 1:54](demo/pelquin.mp4)
 
-The demo explains Pelquin with animation. "See it run" opens with a minute of that animation. The rest is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. It was recorded before the last speed-up. The recording plays at its real speed, and only VS Code's start is left out.
+The animation explains Pelquin. "See it run" opens with a minute of that animation. The rest is a real recording on virtax, with the shop and its database on two machines: first in the terminal, then in a VS Code window. A strip below shows what the other customers saw in the same seconds: 2,106 orders answered, none failed, the slowest after 928 ms. It was recorded before the last speed-up. The recording plays at its real speed, and only VS Code's start is left out.
 
 **[ See it in one command ↓ ](#-see-it-in-one-command)** · **[ Run it locally ↓ ](#run-it-locally)** · **[ Install ↓ ](#install)** · **[ Architecture ↓ ](#architecture)** · **[ Proof ↓ ](#whats-real-the-status-table)**
 
@@ -49,14 +49,15 @@ The copy is the product: **break → capture → copy → debug → throw away.*
 
 ## Speed
 
-The goal is that no live request takes half a second. On GitHub's small machines Pelquin reaches it in most rounds now, but not in all. It depends a lot on the processor that GitHub hands out:
+The goal is that no live request takes half a second. On GitHub's small machines that depends on the processor that GitHub hands out. On a fast one Pelquin reaches it every time, and on the slowest one it never did:
 
 | Slowest live request | While the breakpoint is set | From the breakpoint on |
 |---|---|---|
 | Shop and database on two machines, a fast processor, 10 rounds | up to 240 ms | up to **267 ms**, 10 of 10 rounds under half a second |
-| The same, a slow processor, 10 rounds | up to 495 ms | up to **672 ms**, 9 of 10 rounds under half a second |
-| The same rounds on the slow one, the old way, with both machines paused | up to 576 ms | up to **1078 ms**, 5 of 10 |
-| Shop and database on one machine, 3 rounds | 497 to 544 ms | 435 to 444 ms |
+| The same, a slower processor, 10 rounds | up to 495 ms | up to **672 ms**, 9 of 10 rounds under half a second |
+| The same computer, the old way, with both machines paused | up to 576 ms | up to **1078 ms**, 5 of 10 |
+| The same, the slowest processor, 20 rounds | up to 592 ms | up to **610 ms**, **0 of 20** rounds under half a second |
+| Shop and database on one machine, 6 rounds on two processors | 497 to 786 ms | 435 to 569 ms |
 | gunicorn, three processes, 2 rounds | 492 to 707 ms | 151 to 169 ms |
 | uvicorn, one event loop, 1 round | 398 ms | 208 ms |
 | A machine with 2 GB in use, its first capture | **2011 ms** | 47 ms at the second capture |
@@ -241,7 +242,7 @@ A packet that was on its way is in neither copy. That is what a lost packet is, 
 
 virtax gives every copy a new address, and drops what is sent from any other. So the old addresses come back on a small tunnel between the copies, and **the open database connection goes on inside it**. The test also captures the machines one after the other, without a pause, and shows that those copies do not fit.
 
-**Result: 220 of 220 copies were right, in eleven full runs of 20 rounds with customers buying. None of the 168,000 live requests failed.** In 40 of these rounds the machines kept what they sent, as above, and in 180 they were paused.
+**Result: 240 of 240 copies were right, in twelve full runs of 20 rounds with customers buying. None of the 184,000 live requests failed.** In 60 of these rounds the machines kept what they sent, as above, and in 180 they were paused.
 
 ---
 
@@ -411,7 +412,7 @@ Every line ran on a real virtax cluster, made from nothing by [`ci/cluster.sh`](
 
 | Capability | Status | Proof |
 |---|---|---|
-| **App and database copied at one moment**, with customers buying | **Real:** 220 of 220 copies right, 168,000 live requests, none failed | [`two_on_virtax.py`](tests/two_on_virtax.py) |
+| **App and database copied at one moment**, with customers buying | **Real:** 240 of 240 copies right, 184,000 live requests, none failed | [`two_on_virtax.py`](tests/two_on_virtax.py) |
 | **Breakpoint in a live server**, copy at the line, live database left alone | **Real** | [`on_virtax.py`](tests/on_virtax.py) |
 | **Step back**, program and database together | **Real:** 48 of 48 in a row | [`limits_on_virtax.py`](tests/limits_on_virtax.py) |
 | **Several fixes at once**, from the terminal | **Real** | [`terminal_on_virtax.py`](tests/terminal_on_virtax.py) |

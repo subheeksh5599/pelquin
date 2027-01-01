@@ -17,7 +17,13 @@ Before, both machines were paused while they were captured. Now each keeps what 
 | 52981065566 | EPYC 9V74 | paused | 5 of 10 | 585 ms | 1078 ms |
 | | | **quiet** | **9 of 10** | 466 ms | 672 ms |
 
-So it helps on the slow processor, and makes no difference on the fast one. The round that missed the goal had its slowest request 4 seconds after the breakpoint was hit, not at the capture.
+The same code without the comparison, 20 rounds on the slowest processor so far:
+
+| Run | Processor | Way | Rounds under half a second | Slowest live request of a round, middle | Worst |
+|---|---|---|---|---|---|
+| 53093327517 | Xeon Platinum 8370C | quiet | **0 of 20** | 533 ms | 610 ms |
+
+So it helps on the EPYC 9V74, and makes no difference on the fast Xeon. On the slowest processor every round missed the goal, by up to 110 ms. The pause was not measured there. On the EPYC, the round that missed the goal had its slowest request 4 seconds after the breakpoint was hit, not at the capture.
 
 Two earlier tries are not in the table, because their code was changed afterwards:
 
@@ -40,7 +46,9 @@ Run 53091894127, on a Xeon 6973P-C. That is another processor than in version 0.
 | 2 GB in use, the first capture, written after 12.8 s | 20 | **2011 ms** | |
 | 2 GB in use, the second one, written after 0.1 s | 20 | | 47 ms |
 
-"Preparing" and "at the breakpoint" are explained below. Preparing still misses the goal in three of six rounds, and a big machine's first capture misses it by far.
+The shop again in run 53093327517, on the Xeon Platinum 8370C: preparing **786**, 623, 612 ms, and at the breakpoint **567**, 471, 569 ms.
+
+"Preparing" and "at the breakpoint" are explained below. Preparing missed the goal in six of nine rounds, and a big machine's first capture misses it by far.
 
 ### The runs
 
@@ -50,6 +58,7 @@ All ended in `PASS`, which means that everything was right. The speed is reporte
 |---|---|---|
 | 52964014826 | EPYC 9V45 | `unexpected_on_virtax.py`, `two_window_on_virtax.py`, `on_virtax.py`, `two_on_virtax.py`. Still with the pause: 13 of 20 rounds under half a second, up to 604 ms |
 | 52971887726, 52975617223, 52979462223, 52981065566 | see above | `two_on_virtax.py compare` |
+| 53093327517 | Xeon Platinum 8370C | `two_on_virtax.py`, `unexpected_on_virtax.py`, `two_window_on_virtax.py`, `on_virtax.py`. The released code |
 | 53091894127 | Xeon 6973P-C | `servers_on_virtax.py`, `terminal_two_on_virtax.py`, `two_window_on_virtax.py`, `unexpected_on_virtax.py`, `on_virtax.py` |
 
 ## Version 0.9.0
